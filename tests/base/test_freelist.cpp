@@ -7,16 +7,16 @@ TEST_CASE("Freelist creation with buffer_handle lifecycle")
     ScratchScope scratch = ScratchScope(0, 0);
     Pow2Freelist* freelist = pow2_freelist_create(scratch.arena);
 
-    BufferHandle<U32> buffer_handle = buffer_from_pow2_freelist<U32>(scratch.arena, freelist, buffer_size);
-    Buffer<U32> buffer = {};
-    REQUIRE(buffer_handle.buffer_try_get(&buffer));
+    SpanHandle<U32> buffer_handle = span_from_pow2_freelist<U32>(scratch.arena, freelist, buffer_size);
+    Span<U32> buffer = {};
+    REQUIRE(buffer_handle.span_try_get(&buffer));
     CHECK(buffer.size == buffer_size);
     CHECK(buffer.data != nullptr);
     buffer.data[buffer_size - 1] = test_value;
 
-    CHECK(buffer_push_to_freelist(freelist, buffer_handle));
+    CHECK(span_push_to_freelist(freelist, buffer_handle));
 
-    CHECK(buffer_handle.buffer_try_get(&buffer) == false);
+    CHECK(buffer_handle.span_try_get(&buffer) == false);
     CHECK(buffer_handle.gen_id == 0);
 
     U32 offset = _pow2_freelist_offset_calc<U32>();
@@ -29,9 +29,9 @@ TEST_CASE("Freelist creation with buffer_handle lifecycle")
     CHECK(node->gen_id == 2);
     CHECK(buffer_handle.gen_id == 0);
 
-    BufferHandle<U32> reused_handle = buffer_from_pow2_freelist<U32>(scratch.arena, freelist, buffer_size);
-    Buffer<U32> reused_buffer = {};
-    REQUIRE(reused_handle.buffer_try_get(&reused_buffer));
+    SpanHandle<U32> reused_handle = span_from_pow2_freelist<U32>(scratch.arena, freelist, buffer_size);
+    Span<U32> reused_buffer = {};
+    REQUIRE(reused_handle.span_try_get(&reused_buffer));
     CHECK(reused_buffer.data == buffer.data);
     CHECK(reused_buffer.data[buffer_size - 1] == 0);
     CHECK(reused_handle.gen_id == 2);
@@ -48,9 +48,9 @@ TEST_CASE("Freelist allocates enough bytes for large elements")
     ScratchScope scratch = ScratchScope(0, 0);
     Pow2Freelist* freelist = pow2_freelist_create(scratch.arena);
 
-    BufferHandle<TestElement> buffer_handle = buffer_from_pow2_freelist<TestElement>(scratch.arena, freelist, buffer_size);
-    Buffer<TestElement> buffer = {};
-    REQUIRE(buffer_handle.buffer_try_get(&buffer));
+    SpanHandle<TestElement> buffer_handle = span_from_pow2_freelist<TestElement>(scratch.arena, freelist, buffer_size);
+    Span<TestElement> buffer = {};
+    REQUIRE(buffer_handle.span_try_get(&buffer));
 
     for (U32 element_idx = 0; element_idx < buffer_size; ++element_idx)
     {

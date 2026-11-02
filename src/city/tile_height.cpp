@@ -57,14 +57,14 @@ TileHeightSampler::destroy()
 }
 
 B32
-TileHeightSampler::submit(render::TileBvhHandle bvh_resource, Buffer<const TileHeightQuery> queries)
+TileHeightSampler::submit(render::TileBvhHandle bvh_resource, Span<const TileHeightQuery> queries)
 {
     Assert(queries.size <= this->query_capacity);
     if (queries.size == 0)
         return true;
     Arena* arena = this->allocator->arena;
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<shader::TileHeightGpuQuery> packed = buffer_alloc<shader::TileHeightGpuQuery>(scratch.arena, queries.size);
+    Span<shader::TileHeightGpuQuery> packed = span_alloc<shader::TileHeightGpuQuery>(scratch.arena, queries.size);
     for (U32 index = 0; index < queries.size; ++index)
         for (U32 axis = 0; axis < 3; ++axis)
         {
@@ -91,14 +91,14 @@ TileHeightSampler::submit(render::TileBvhHandle bvh_resource, Buffer<const TileH
 }
 
 U32
-TileHeightSampler::collect(Buffer<TileHeightResult> results)
+TileHeightSampler::collect(Span<TileHeightResult> results)
 {
     if (results.size == 0)
         return 0;
     Arena* arena = this->allocator->arena;
     ScratchScope scratch = ScratchScope(&arena, 1);
     U32 capacity = (U32)Min(results.size, this->query_capacity);
-    Buffer<shader::TileHeightGpuResult> packed = buffer_alloc<shader::TileHeightGpuResult>(scratch.arena, capacity);
+    Span<shader::TileHeightGpuResult> packed = span_alloc<shader::TileHeightGpuResult>(scratch.arena, capacity);
     U32 written = 0;
     U32 start = this->collect_batch_index;
     for (U32 offset = 0; offset < render::MAX_FRAMES_IN_FLIGHT && written < results.size; ++offset)

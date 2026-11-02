@@ -190,7 +190,7 @@ classify_polygon_to_plane(glm::vec2* poly, U32 poly_vert_count, Plane2d& plane)
 }
 
 void
-split_polygon(Arena* arena, glm::vec2* poly, U32 poly_vert_count, Plane2d& plane, Buffer<glm::vec2>* front_poly, Buffer<glm::vec2>* back_poly)
+split_polygon(Arena* arena, glm::vec2* poly, U32 poly_vert_count, Plane2d& plane, Span<glm::vec2>* front_poly, Span<glm::vec2>* back_poly)
 {
     AssertAlways(poly_vert_count >= 3);
     int num_front = 0, num_back = 0;
@@ -253,12 +253,12 @@ split_polygon(Arena* arena, glm::vec2* poly, U32 poly_vert_count, Plane2d& plane
         a_side = b_side;
     }
     // Create (and return) two new polygons from the two vertex lists
-    *front_poly = buffer_from_arr(arena, front_verts, num_front);
-    *back_poly = buffer_from_arr(arena, back_verts, num_back);
+    *front_poly = span_from_arr(arena, front_verts, num_front);
+    *back_poly = span_from_arr(arena, back_verts, num_back);
 }
 
-Buffer<glm::vec2>
-near_duplicate_vertices_discard_inplace(Buffer<glm::vec2> poly)
+Span<glm::vec2>
+near_duplicate_vertices_discard_inplace(Span<glm::vec2> poly)
 {
     F32 coordinate_scale = 0.0f;
     for (U32 i = 0; i < poly.size; i++)
@@ -298,7 +298,7 @@ near_duplicate_vertices_discard_inplace(Buffer<glm::vec2> poly)
         poly.data[vertex_count++] = vertex;
     }
 
-    Buffer<glm::vec2> final_poly = {.data = poly.data, .size = vertex_count};
+    Span<glm::vec2> final_poly = {.data = poly.data, .size = vertex_count};
     return final_poly;
 }
 
@@ -314,8 +314,8 @@ hover_icon_mesh_create(Arena* arena, F32 radius, F32 height, F32 hover_height, g
     constexpr U64 index_count = 24;
 
     render::PrimitiveMesh mesh = {};
-    mesh.vertices = buffer_alloc<render::PrimitiveVertex>(arena, vertex_count);
-    mesh.indices = buffer_alloc<U16>(arena, index_count);
+    mesh.vertices = span_alloc<render::PrimitiveVertex>(arena, vertex_count);
+    mesh.indices = span_alloc<U16>(arena, index_count);
 
     F32 middle_height = hover_height + height * 0.5f;
     F32 top_height = hover_height + height;
@@ -373,8 +373,8 @@ cylinder_mesh_create(Arena* arena, F32 radius, F32 height, U32 side_count, glm::
     U64 vertex_count = (U64)side_count * 4 + 2;
     U64 index_count = (U64)side_count * 12;
     render::PrimitiveMesh mesh = {};
-    mesh.vertices = buffer_alloc<render::PrimitiveVertex>(arena, vertex_count);
-    mesh.indices = buffer_alloc<U16>(arena, index_count);
+    mesh.vertices = span_alloc<render::PrimitiveVertex>(arena, vertex_count);
+    mesh.indices = span_alloc<U16>(arena, index_count);
 
     U32 bottom_center_idx = side_count * 2;
     U32 bottom_ring_start_idx = bottom_center_idx + 1;
@@ -440,7 +440,7 @@ cylinder_mesh_create(Arena* arena, F32 radius, F32 height, U32 side_count, glm::
 }
 
 PolygonMesh2d
-convex_polygon_triangulate(Arena* arena, Buffer<glm::vec2> poly)
+convex_polygon_triangulate(Arena* arena, Span<glm::vec2> poly)
 {
     poly = near_duplicate_vertices_discard_inplace(poly);
     if (poly.size < 3)
@@ -449,8 +449,8 @@ convex_polygon_triangulate(Arena* arena, Buffer<glm::vec2> poly)
     }
 
     PolygonMesh2d mesh = {};
-    mesh.vertices = buffer_arena_copy(arena, poly);
-    mesh.indices = buffer_alloc<U32>(arena, (poly.size - 2) * 3);
+    mesh.vertices = span_arena_copy(arena, poly);
+    mesh.indices = span_alloc<U32>(arena, (poly.size - 2) * 3);
     // Clipping a triangle by a quad has at most seven vertices. Keep that
     // common case on the stack; larger convex inputs use temporary arena data.
     ScratchScope scratch = ScratchScope(&arena, 1);
@@ -536,8 +536,8 @@ convex_polygon_triangulate(Arena* arena, Buffer<glm::vec2> poly)
     return mesh;
 }
 
-Buffer<ClassifiedTriangle2d>
-triangle_partition_by_quads(Arena* arena, Triangle2d triangle, Buffer<Quad2d> clipping_quads)
+Span<ClassifiedTriangle2d>
+triangle_partition_by_quads(Arena* arena, Triangle2d triangle, Span<Quad2d> clipping_quads)
 {
     prof_scope_marker;
     ScratchScope scratch = ScratchScope(&arena, 1);
@@ -581,7 +581,7 @@ triangle_partition_by_quads(Arena* arena, Triangle2d triangle, Buffer<Quad2d> cl
             constexpr U64 outer_triangle_chunk_capacity = 16;
             ChunkList<Triangle2d>* outer_triangles = chunk_list_create<Triangle2d>(triangle_scratch.arena, outer_triangle_chunk_capacity);
             bool outer_triangulation_succeeded = true;
-            for (Buffer<glm::vec2> outer_polygon : clip_result.outer)
+            for (Span<glm::vec2> outer_polygon : clip_result.outer)
             {
                 if (outer_polygon.size < 3)
                 {
@@ -640,8 +640,8 @@ triangle_partition_by_quads(Arena* arena, Triangle2d triangle, Buffer<Quad2d> cl
         }
     }
 
-    Buffer<ClassifiedTriangle2d> result = buffer_alloc<ClassifiedTriangle2d>(arena, claimed_triangles->total_count + remaining_triangles->total_count);
-    buffer_from_chunk_list_append(result, 0, claimed_triangles);
+    Span<ClassifiedTriangle2d> result = span_alloc<ClassifiedTriangle2d>(arena, claimed_triangles->total_count + remaining_triangles->total_count);
+    span_from_chunk_list_append(result, 0, claimed_triangles);
 
     for (U32 remaining_triangle_idx = 0; remaining_triangle_idx < remaining_triangles->total_count; ++remaining_triangle_idx)
     {
@@ -659,7 +659,7 @@ subject_to_triangle_clipping(Arena* arena, Triangle2d& clip_triangle, glm::vec2*
 
     // Clip the subject polygon against each counter-clockwise clipping edge.
     ChunkList<glm::vec2>* back_poly_chunk_list = chunk_list_create<glm::vec2>(scratch.arena, 10);
-    Buffer<glm::vec2> final_front_poly = buffer_from_arr(scratch.arena, clip_triangle.v, ArrayCount(clip_triangle.v));
+    Span<glm::vec2> final_front_poly = span_from_arr(scratch.arena, clip_triangle.v, ArrayCount(clip_triangle.v));
     final_front_poly = near_duplicate_vertices_discard_inplace(final_front_poly);
     if (final_front_poly.size < 3)
     {
@@ -699,8 +699,8 @@ subject_to_triangle_clipping(Arena* arena, Triangle2d& clip_triangle, glm::vec2*
             break;
         }
 
-        Buffer<glm::vec2> front_poly = {};
-        Buffer<glm::vec2> back_poly = {};
+        Span<glm::vec2> front_poly = {};
+        Span<glm::vec2> back_poly = {};
         split_polygon(scratch.arena, final_front_poly.data, final_front_poly.size, line, &front_poly, &back_poly);
 
         back_poly = near_duplicate_vertices_discard_inplace(back_poly);
@@ -728,15 +728,15 @@ subject_to_triangle_clipping(Arena* arena, Triangle2d& clip_triangle, glm::vec2*
     // TODO: What to do about sliver and T-junctions afterwards
     // NOTE: Two adjacent triangles intersected by same edge might share the same vertex and intersection might change based on edge_start and edge_end direction
 
-    Buffer<Buffer<glm::vec2>> back_poly_buffer = buffer_alloc<Buffer<glm::vec2>>(arena, back_poly_chunk_list->chunk_count);
+    Span<Span<glm::vec2>> back_poly_buffer = span_alloc<Span<glm::vec2>>(arena, back_poly_chunk_list->chunk_count);
     U32 i = 0;
     for (ChunkItem<glm::vec2>* chunk = back_poly_chunk_list->first; chunk; chunk = chunk->next, ++i)
     {
-        back_poly_buffer.data[i] = buffer_from_arr(arena, chunk->values, chunk->count);
+        back_poly_buffer.data[i] = span_from_arr(arena, chunk->values, chunk->count);
     }
 
     ClipResult result = {};
-    result.inner = buffer_arena_copy(arena, final_front_poly);
+    result.inner = span_arena_copy(arena, final_front_poly);
     result.outer = back_poly_buffer;
     return result;
 }

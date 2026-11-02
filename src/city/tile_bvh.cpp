@@ -22,7 +22,7 @@ namespace city
 {
 
 TileMeshBvhBuild
-tile_mesh_bvh_build(Arena* arena, Buffer<const render::TileVertex> vertices, Buffer<const U32> indices)
+tile_mesh_bvh_build(Arena* arena, Span<const render::TileVertex> vertices, Span<const U32> indices)
 {
     Assert(indices.size % 3 == 0);
     Assert(indices.size <= max_U32);
@@ -31,7 +31,7 @@ tile_mesh_bvh_build(Arena* arena, Buffer<const render::TileVertex> vertices, Buf
     if (triangle_count == 0)
         return result;
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<Rng3F32> triangle_bounds = buffer_alloc<Rng3F32>(scratch.arena, triangle_count);
+    Span<Rng3F32> triangle_bounds = span_alloc<Rng3F32>(scratch.arena, triangle_count);
     for (U32 triangle_idx = 0; triangle_idx < triangle_count; ++triangle_idx)
     {
         Rng3F32& bounds = triangle_bounds.data[triangle_idx];
@@ -51,7 +51,7 @@ tile_mesh_bvh_build(Arena* arena, Buffer<const render::TileVertex> vertices, Buf
     render::TileBvhBuild tree = render::tile_bvh_nodes_build(
         arena, {triangle_bounds.data, triangle_bounds.size}, 8);
     result.nodes = tree.nodes;
-    result.indices = buffer_alloc<U32>(arena, indices.size);
+    result.indices = span_alloc<U32>(arena, indices.size);
     // Match leaf ranges while preserving triangle winding and input geometry.
     for (U32 triangle_idx = 0; triangle_idx < triangle_count; ++triangle_idx)
     {
@@ -63,7 +63,7 @@ tile_mesh_bvh_build(Arena* arena, Buffer<const render::TileVertex> vertices, Buf
 }
 
 TileMeshBvhEntry
-tile_mesh_bvh_entry_create(Buffer<const render::TileVertex> vertices, Buffer<const U32> indices,
+tile_mesh_bvh_entry_create(Span<const render::TileVertex> vertices, Span<const U32> indices,
                            render::MeshHandle mesh, U64 mesh_revision)
 {
     Assert(indices.size % 3 == 0);
@@ -189,8 +189,8 @@ TileBvh::remove(PoolHandle handle)
 }
 
 render::TileBvhHandle
-TileBvh::update(Buffer<const TileMeshBvhEntry> changed_entries,
-                Buffer<const PoolHandle> removed_entries)
+TileBvh::update(Span<const TileMeshBvhEntry> changed_entries,
+                Span<const PoolHandle> removed_entries)
 {
     prof_scope_marker;
     for (const TileMeshBvhEntry& entry : changed_entries)
@@ -215,9 +215,9 @@ TileBvh::update(Buffer<const TileMeshBvhEntry> changed_entries,
     for (U32 index = 1; index <= this->slot_count; ++index)
         count += this->slots.data[index].occupied && this->slots.data[index].entry.query_enabled &&
                  this->slots.data[index].entry.triangle_count > 0;
-    Buffer<Rng3F32> bounds = buffer_alloc<Rng3F32>(scratch.arena, count);
-    Buffer<render::TileBvhGpuEntry> entries = buffer_alloc<render::TileBvhGpuEntry>(scratch.arena, count);
-    Buffer<render::TileBvhMeshBuffers> meshes = buffer_alloc<render::TileBvhMeshBuffers>(scratch.arena, count);
+    Span<Rng3F32> bounds = span_alloc<Rng3F32>(scratch.arena, count);
+    Span<render::TileBvhGpuEntry> entries = span_alloc<render::TileBvhGpuEntry>(scratch.arena, count);
+    Span<render::TileBvhMeshBuffers> meshes = span_alloc<render::TileBvhMeshBuffers>(scratch.arena, count);
     U32 mesh_index = 0;
     for (U32 index = 1; index <= this->slot_count; ++index)
     {

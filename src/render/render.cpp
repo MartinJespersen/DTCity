@@ -35,23 +35,36 @@ thread_input_destroy(render::ThreadWorkerCmdCtx* thread_input)
 
 ////////////////////////////////////////////////////////
 // ~mgj: Handles
-render::Handle
-handle_zero()
+QueuedResource::QueuedResource() noexcept : ptr(0), gen_id(0), type(QueuedResourceKind::Undefined) {}
+QueuedResource::QueuedResource(Image image) noexcept
+    : ptr(image.ptr), gen_id(image.gen_id), type(QueuedResourceKind::Texture) {}
+QueuedResource::QueuedResource(Buffer buffer) noexcept
+    : ptr(buffer.ptr), gen_id(buffer.gen_id), type(QueuedResourceKind::Buffer) {}
+QueuedResource::operator Image() const noexcept
 {
-    render::Handle handle = render::Handle(nullptr, 0, render::HandleType::Undefined);
-    return handle;
+    Assert(this->type == QueuedResourceKind::Texture);
+    return {this->ptr, this->gen_id};
+}
+QueuedResource::operator Buffer() const noexcept
+{
+    Assert(this->type == QueuedResourceKind::Buffer);
+    return {this->ptr, this->gen_id};
 }
 
-////////////////////////////////////////////////////////
+bool
+is_handle_zero(Image handle)
+{
+    return handle.ptr == 0;
+}
 
 bool
-is_handle_zero(render::Handle handle)
+is_handle_zero(Buffer handle)
 {
     return handle.ptr == 0;
 }
 
 void
-handle_list_push(ThreadWorkerCmdCtx* thread_ctx, render::Handle handle)
+handle_list_push(ThreadWorkerCmdCtx* thread_ctx, render::QueuedResource handle)
 {
     Assert(handle.u64);
     render::HandleNode* node = PushStruct(thread_ctx->arena, render::HandleNode);
@@ -60,7 +73,7 @@ handle_list_push(ThreadWorkerCmdCtx* thread_ctx, render::Handle handle)
     thread_ctx->handles.count++;
 }
 
-render::Handle
+render::QueuedResource
 handle_list_first_handle(render::HandleList* list)
 {
     Assert(list->first);
@@ -73,7 +86,7 @@ BufferInfo
 BufferInfo::copy_to_arena(Arena* arena)
 {
     BufferInfo buffer_info = *this;
-    buffer_info.buffer = buffer_alloc<U8>(arena, this->type_size * this->elem_count);
+    buffer_info.buffer = span_alloc<U8>(arena, this->type_size * this->elem_count);
     return buffer_info;
 }
 

@@ -80,15 +80,15 @@ simulator_server_update_to_json(Arena* arena, const ServerUpdate& update, U64 re
 
 // Decode motion events into arena-owned updates. Output changes only on success.
 g_internal simdjson::error_code
-simulator_events_from_json(Arena* arena, simdjson::ondemand::array& array, Buffer<AgentUpdate>* out_buffer);
+simulator_events_from_json(Arena* arena, simdjson::ondemand::array& array, Span<AgentUpdate>* out_buffer);
 
 // Consume all events at or before playback, preserving server order.
-g_internal Buffer<AgentUpdate>
-simulator_events_ready(Arena* arena, Buffer<AgentUpdate>& pending, F64 playback);
+g_internal Span<AgentUpdate>
+simulator_events_ready(Arena* arena, Span<AgentUpdate>& pending, F64 playback);
 
 // Compact a chronological snapshot in place, keeping the last ready event per agent.
-g_internal Buffer<AgentUpdate>
-simulator_snapshot_latest_events(Arena* arena, Buffer<AgentUpdate> ready);
+g_internal Span<AgentUpdate>
+simulator_snapshot_latest_events(Arena* arena, Span<AgentUpdate> ready);
 
 F64
 simulator_playback_advance(F64 playback, F64 delta_seconds, F64 timestamp_end);

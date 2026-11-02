@@ -48,7 +48,7 @@ buffer_type_from_usage_flags(VkBufferUsageFlags usage)
 }
 
 static void
-print_extension_list(const char* label, Buffer<String8> extensions)
+print_extension_list(const char* label, Span<String8> extensions)
 {
     printf("%s (%llu)\n", label, (unsigned long long)extensions.size);
     for (U32 i = 0; i < extensions.size; i++)
@@ -57,7 +57,7 @@ print_extension_list(const char* label, Buffer<String8> extensions)
     }
 }
 
-static Buffer<String8>
+static Span<String8>
 available_instance_extensions_get(Arena* arena)
 {
     U32 property_count = 0;
@@ -66,7 +66,7 @@ available_instance_extensions_get(Arena* arena)
     VkExtensionProperties* properties = PushArray(arena, VkExtensionProperties, property_count);
     VK_CHECK_RESULT(vkEnumerateInstanceExtensionProperties(nullptr, &property_count, properties));
 
-    Buffer<String8> result = buffer_alloc<String8>(arena, property_count);
+    Span<String8> result = span_alloc<String8>(arena, property_count);
     for (U32 i = 0; i < property_count; i++)
     {
         result.data[i] = push_str8_copy(arena, str8_c_string(properties[i].extensionName));
@@ -75,7 +75,7 @@ available_instance_extensions_get(Arena* arena)
 }
 
 static B32
-extension_in_list(String8 extension, Buffer<String8> list)
+extension_in_list(String8 extension, Span<String8> list)
 {
     B32 found = false;
     for (U32 i = 0; i < list.size; i++)
@@ -90,9 +90,9 @@ extension_in_list(String8 extension, Buffer<String8> list)
 }
 
 static void
-required_instance_extensions_validate(Arena* arena, Buffer<String8> required_extensions)
+required_instance_extensions_validate(Arena* arena, Span<String8> required_extensions)
 {
-    Buffer<String8> available_extensions = available_instance_extensions_get(arena);
+    Span<String8> available_extensions = available_instance_extensions_get(arena);
     B32 missing_extension = false;
 
     for (U32 i = 0; i < required_extensions.size; i++)
@@ -209,10 +209,10 @@ object_id_image_resource_create(SwapchainResources* swapchain_resources, U32 ima
     VmaAllocationCreateInfo vma_info = {
         .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT, .usage = VMA_MEMORY_USAGE_AUTO, .priority = 1.0f};
 
-    ::Buffer<ImageResource> object_id_image_resources =
-        buffer_alloc<ImageResource>(swapchain_resources->arena, image_count);
-    ::Buffer<ImageResource> object_id_image_resolve_resources =
-        buffer_alloc<ImageResource>(swapchain_resources->arena, image_count);
+    Span<ImageResource> object_id_image_resources =
+        span_alloc<ImageResource>(swapchain_resources->arena, image_count);
+    Span<ImageResource> object_id_image_resolve_resources =
+        span_alloc<ImageResource>(swapchain_resources->arena, image_count);
 
     U32 buffer_size = 0;
     for (U32 i = 0; i < image_count; i++)
@@ -251,7 +251,7 @@ object_id_image_resource_create(SwapchainResources* swapchain_resources, U32 ima
     swapchain_resources->object_id_image_format = attachment_format;
     swapchain_resources->object_id_image_resources = object_id_image_resources;
     swapchain_resources->object_id_image_resolve_resources = object_id_image_resolve_resources;
-    swapchain_resources->object_id_images_initialized = buffer_alloc<B32>(swapchain_resources->arena, image_count);
+    swapchain_resources->object_id_images_initialized = span_alloc<B32>(swapchain_resources->arena, image_count);
 
     for (U32 i = 0; i < ArrayCount(swapchain_resources->object_id_buffer_readback); i++)
     {
@@ -314,11 +314,11 @@ create_instance(Context* vk_ctx)
     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     createInfo.pApplicationInfo = &appInfo;
 
-    ::Buffer<String8> extensions = required_extensions_get(vk_ctx);
+    Span<String8> extensions = required_extensions_get(vk_ctx);
     required_instance_extensions_validate(scratch.arena, extensions);
 
     createInfo.enabledExtensionCount = (U32)extensions.size;
-    createInfo.ppEnabledExtensionNames = c_str_arr_from_str8_buffer(scratch.arena, extensions);
+    createInfo.ppEnabledExtensionNames = c_str_arr_from_str8_span(scratch.arena, extensions);
 
     VkDebugUtilsMessengerCreateInfoEXT debugCreateInfo{};
     VkValidationFeatureEnableEXT validation_feature_enables[4] = {};
@@ -341,7 +341,7 @@ create_instance(Context* vk_ctx)
     if (vk_ctx->enable_validation_layers)
     {
         createInfo.enabledLayerCount = (U32)vk_ctx->validation_layers.size;
-        createInfo.ppEnabledLayerNames = c_str_arr_from_str8_buffer(scratch.arena, vk_ctx->validation_layers);
+        createInfo.ppEnabledLayerNames = c_str_arr_from_str8_span(scratch.arena, vk_ctx->validation_layers);
 
         populate_debug_messenger_create_info(debugCreateInfo);
         validation_features.pNext = &debugCreateInfo;
@@ -537,13 +537,13 @@ logical_device_create(Arena* arena, Context* vk_ctx)
     }
     vk_ctx->device_extensions.size = enabled_extension_count;
     createInfo.enabledExtensionCount = (U32)vk_ctx->device_extensions.size;
-    createInfo.ppEnabledExtensionNames = c_str_arr_from_str8_buffer(vk_ctx->arena, vk_ctx->device_extensions);
+    createInfo.ppEnabledExtensionNames = c_str_arr_from_str8_span(vk_ctx->arena, vk_ctx->device_extensions);
 
     // NOTE: This if statement is no longer necessary on newer versions
     if (vk_ctx->enable_validation_layers)
     {
         createInfo.enabledLayerCount = (U32)vk_ctx->validation_layers.size;
-        createInfo.ppEnabledLayerNames = c_str_arr_from_str8_buffer(vk_ctx->arena, vk_ctx->validation_layers);
+        createInfo.ppEnabledLayerNames = c_str_arr_from_str8_span(vk_ctx->arena, vk_ctx->validation_layers);
     }
     else
     {
@@ -687,7 +687,7 @@ check_validation_layer_support(Context* vk_ctx)
     return layerFound;
 }
 
-static ::Buffer<String8>
+static Span<String8>
 required_extensions_get(Context* vk_ctx)
 {
     U32 glfwExtensionCount = 0;
@@ -700,7 +700,7 @@ required_extensions_get(Context* vk_ctx)
         extensionCount++;
     }
 
-    ::Buffer<String8> extensions = buffer_alloc<String8>(vk_ctx->arena, extensionCount);
+    Span<String8> extensions = span_alloc<String8>(vk_ctx->arena, extensionCount);
 
     for (U32 i = 0; i < glfwExtensionCount; i++)
     {
@@ -839,7 +839,7 @@ object_id_resources_cleanup()
 static void
 command_buffers_create(Context* vk_ctx)
 {
-    vk_ctx->command_buffers = buffer_alloc<VkCommandBuffer>(vk_ctx->arena, render::MAX_FRAMES_IN_FLIGHT);
+    vk_ctx->command_buffers = span_alloc<VkCommandBuffer>(vk_ctx->arena, render::MAX_FRAMES_IN_FLIGHT);
     VkCommandBufferAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocInfo.commandPool = vk_ctx->command_pool;
@@ -857,7 +857,7 @@ shader_stage_from_spirv(Arena* arena, VkDevice device, VkShaderStageFlagBits fla
 {
     ShaderModuleInfo shader_module_info = {};
     shader_module_info.device = device;
-    ::Buffer<U8> shader_buffer = io::file_read(arena, path);
+    Span<U8> shader_buffer = io::file_read(arena, path);
 
     shader_module_info.info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shader_module_info.info.stage = flag;
@@ -868,7 +868,7 @@ shader_stage_from_spirv(Arena* arena, VkDevice device, VkShaderStageFlagBits fla
 }
 
 static VkShaderModule
-shader_module_create(VkDevice device, ::Buffer<U8> buffer)
+shader_module_create(VkDevice device, Span<U8> buffer)
 {
     VkShaderModuleCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -992,7 +992,7 @@ query_swapchain_support(Arena* arena, VkPhysicalDevice device, VkSurfaceKHR surf
 
     if (formatCount != 0)
     {
-        details.formats = buffer_alloc<VkSurfaceFormatKHR>(arena, formatCount);
+        details.formats = span_alloc<VkSurfaceFormatKHR>(arena, formatCount);
         VK_CHECK_RESULT(vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &formatCount, details.formats.data))
     }
 
@@ -1001,7 +1001,7 @@ query_swapchain_support(Arena* arena, VkPhysicalDevice device, VkSurfaceKHR surf
 
     if (presentModeCount != 0)
     {
-        details.presentModes = buffer_alloc<VkPresentModeKHR>(arena, presentModeCount);
+        details.presentModes = span_alloc<VkPresentModeKHR>(arena, presentModeCount);
         VK_CHECK_RESULT(
             vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &presentModeCount, details.presentModes.data))
     }
@@ -1103,7 +1103,7 @@ swapchain_image_resource_create(VkDevice device, SwapchainResources* swapchain_r
     ScratchScope scratch = ScratchScope(0, 0);
 
     swapchain_resources->image_resources =
-        buffer_alloc<ImageSwapchainResource>(swapchain_resources->arena, image_count);
+        span_alloc<ImageSwapchainResource>(swapchain_resources->arena, image_count);
 
     VkImage* images = PushArray(scratch.arena, VkImage, image_count);
     if (vkGetSwapchainImagesKHR(device, swapchain_resources->swapchain, &image_count, images) != VK_SUCCESS)
@@ -1122,7 +1122,7 @@ swapchain_image_resource_create(VkDevice device, SwapchainResources* swapchain_r
 
 // ~mgj: Swapchain functions
 static VkSurfaceFormatKHR
-choose_swap_surface_format(::Buffer<VkSurfaceFormatKHR> availableFormats)
+choose_swap_surface_format(Span<VkSurfaceFormatKHR> availableFormats)
 {
     for (U32 i = 0; i < availableFormats.size; i++)
     {
@@ -1136,7 +1136,7 @@ choose_swap_surface_format(::Buffer<VkSurfaceFormatKHR> availableFormats)
 }
 
 static VkPresentModeKHR
-choose_swap_present_mode(::Buffer<VkPresentModeKHR> availablePresentModes)
+choose_swap_present_mode(Span<VkPresentModeKHR> availablePresentModes)
 {
     for (U32 i = 0; i < availablePresentModes.size; i++)
     {
@@ -1283,7 +1283,7 @@ swapchain_create(Context* vk_ctx, SwapChainSupportDetails* swapchain_info, VkExt
     object_id_image_resource_create(swapchain_resources, swapchain_image_count);
 
     swapchain_resources->render_finished_semaphores =
-        buffer_alloc<VkSemaphore>(swapchain_resources->arena, swapchain_image_count);
+        span_alloc<VkSemaphore>(swapchain_resources->arena, swapchain_image_count);
 
     VkSemaphoreCreateInfo semaphore_info{};
     semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;

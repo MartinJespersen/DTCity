@@ -1,3 +1,5 @@
+#include <type_traits>
+
 #include "../test_inc.hpp"
 #include "base/base_arena.hpp"
 #include "base/base_core.hpp"
@@ -41,10 +43,8 @@ TEST_CASE("tile mesh BVH entry follows the final mesh and its resource version")
     render::MeshHandle mesh = {};
     mesh.vertex_buffer_handle.u64 = 11;
     mesh.vertex_buffer_handle.gen_id = 2;
-    mesh.vertex_buffer_handle.type = render::HandleType::Buffer;
     mesh.index_buffer_handle.u64 = 12;
     mesh.index_buffer_handle.gen_id = 3;
-    mesh.index_buffer_handle.type = render::HandleType::Buffer;
 
     city::TileMeshBvhEntry original = city::tile_mesh_bvh_entry_create(
         {vertices, ArrayCount(vertices)}, {indices, ArrayCount(indices)}, mesh, 4);
@@ -62,7 +62,6 @@ TEST_CASE("tile mesh BVH entry follows the final mesh and its resource version")
     CHECK(replacement.mesh.vertex_buffer_handle.u64 == 11);
     CHECK(replacement.mesh.index_buffer_handle.u64 == 12);
     CHECK(replacement.mesh.index_buffer_handle.gen_id == 3);
-    CHECK(replacement.mesh.index_buffer_handle.type == render::HandleType::Buffer);
 }
 
 TEST_CASE("tile mesh BVH entry has no triangles for an empty index buffer")
@@ -197,4 +196,18 @@ TEST_CASE("tile mesh BVH build handles empty and single-triangle meshes")
     CHECK(build.nodes.data[0].bounds_max[0] == 3.0f);
     CHECK(build.nodes.data[0].bounds_max[1] == 5.0f);
     CHECK(build.nodes.data[0].bounds_max[2] == 2.0f);
+}
+
+TEST_CASE("render resource handles are distinct and zero initialized")
+{
+    static_assert(!std::is_convertible_v<render::Image, render::Buffer>);
+    static_assert(!std::is_convertible_v<render::Buffer, render::Image>);
+    static_assert(std::is_trivially_copyable_v<render::Image>);
+    static_assert(std::is_trivially_copyable_v<render::Buffer>);
+    render::Image image = {};
+    render::Buffer buffer = {};
+    CHECK(image.ptr == nullptr);
+    CHECK(image.gen_id == 0);
+    CHECK(buffer.ptr == nullptr);
+    CHECK(buffer.gen_id == 0);
 }

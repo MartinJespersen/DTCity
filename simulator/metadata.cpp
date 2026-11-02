@@ -11,7 +11,7 @@ static String8
 simulator_metadata_reply_from_directory(Arena* arena, String8 directory, F64 timestamp_start, F64 timestamp_end)
 {
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<SimulatorScenario> scenarios = simulator_scenarios_find(scratch.arena, directory);
+    Span<SimulatorScenario> scenarios = simulator_scenarios_find(scratch.arena, directory);
     String8Array names = str8_array_reserve(scratch.arena, scenarios.size);
     for (U64 index = 0; index < scenarios.size; ++index)
     {

@@ -80,8 +80,8 @@ RoadContext::pipeline_add(PoolHandle handle, render::TilePipelineData* pipeline,
     pipeline->pipeline_bits &= ~render::TilePipelineBits::ColormapEnable;
     if (available && overlay != RoadOverlayOption_None)
         pipeline->pipeline_bits |= render::TilePipelineBits::ColormapEnable;
-    pipeline->colormap_handle = available ? road->colormap_handle : render::Handle{};
-    pipeline->road_segment_buffer_handle = available ? road->segment_buffer_handle : render::Handle{};
+    pipeline->colormap_handle = available ? road->colormap_handle : render::Buffer{};
+    pipeline->road_segment_buffer_handle = available ? road->segment_buffer_handle : render::Buffer{};
     pipeline->way_agent_count_buffer = available ? road->way_agent_count_buffer : render::MappedHandle<shader::WayAgentCount>{};
     pipeline->road_test_enabled = available && overlay != RoadOverlayOption_None;
     pipeline->overlay_option_idx = overlay;
@@ -113,7 +113,7 @@ RoadContext::agent_counts_update(PoolHandle handle, Map<osm::WayId, U32>* counts
     Road* road = {};
     if (!this->roads->item_from_handle(handle, &road) || !road->ready) return;
     ScratchScope scratch = ScratchScope(&road->allocator.arena, 1);
-    Buffer<shader::WayAgentCount> counts = buffer_alloc<shader::WayAgentCount>(scratch.arena, road->way_ids.size);
+    Span<shader::WayAgentCount> counts = span_alloc<shader::WayAgentCount>(scratch.arena, road->way_ids.size);
     // Fill every slot on every frame, including zeros after a reset or area switch.
     // mapped_buffer_add owns a copy until the render layer can update this frame's buffer.
     for (U64 index = 1; counts_by_way && index < road->way_ids.size; ++index)
@@ -165,7 +165,7 @@ _road_build_cpu(Arena* arena, Road* road, const RoadBuildInput& input)
         neta::osm_way_to_edges_map_create(arena, input.network, input.netascore_file_path, input.bbox);
     road->road_info_map = _road_info_map_create(road->allocator.arena, input.network,
                                                 input.network->edge_structure.edges, neta_edges);
-    Buffer<RoadSegmentCorners> corners = _road_corners_build(arena, input.network, input.network->edge_structure.edges,
+    Span<RoadSegmentCorners> corners = _road_corners_build(arena, input.network, input.network->edge_structure.edges,
                                                              input.default_road_width, input.ecef_to_local, road->road_info_map);
     road->way_ids = _road_way_indices_build(road->allocator.arena, input.network->edge_structure.edges, corners);
     _road_bvh_create(&road->pending_bvh, corners, 10);
@@ -179,7 +179,7 @@ _road_upload(Road* road)
     render::thread_cmd_buffer_record(thread);
     defer(render::thread_cmd_buffer_end(thread));
     // All staging copies finish before the worker scratch scope ends.
-    render::BufferInfo colormap_info(Buffer<U8>((U8*)g_red_yellow_green_colormap, sizeof(g_red_yellow_green_colormap)),
+    render::BufferInfo colormap_info(Span<U8>((U8*)g_red_yellow_green_colormap, sizeof(g_red_yellow_green_colormap)),
                                      render::BufferType_StorageBuffer);
     render::BufferInfo segment_info(road->pending_bvh.road_segment_buffer_sorted, render::BufferType_StorageBuffer);
     road->colormap_handle = render::buffer_load_sync(thread, &colormap_info, S("road colormap"));
@@ -188,8 +188,8 @@ _road_upload(Road* road)
                                                                                        render::BufferType_StorageBuffer, S("way agent counts"), road->way_ids.size);
 }
 
-g_internal Buffer<osm::WayId>
-_road_way_indices_build(Arena* arena, Buffer<osm::Edge> edges, Buffer<RoadSegmentCorners> segments) noexcept
+g_internal Span<osm::WayId>
+_road_way_indices_build(Arena* arena, Span<osm::Edge> edges, Span<RoadSegmentCorners> segments) noexcept
 {
     Assert(edges.size == segments.size && edges.size < U32(-1));
     ScratchScope scratch = ScratchScope(&arena, 1);
@@ -210,7 +210,7 @@ _road_way_indices_build(Arena* arena, Buffer<osm::Edge> edges, Buffer<RoadSegmen
         // BVH sorting copies this index together with the segment's geometry.
         segments[index].way_index = *way_index;
     }
-    return buffer_from_chunk_list<osm::WayId>(arena, way_ids);
+    return span_from_chunk_list<osm::WayId>(arena, way_ids);
 }
 
 g_internal void
@@ -240,7 +240,7 @@ _road_segment_from_nodes(RoadSegment* out_road_segment, osm::EcefLocation node_0
 // BVH functions /////////////////////////////
 
 g_internal void
-_road_quick_select(Buffer<BoundingBox> center_buffer, U32 split_axis, U32 start_idx, U32 end_idx, U32 k)
+_road_quick_select(Span<BoundingBox> center_buffer, U32 split_axis, U32 start_idx, U32 end_idx, U32 k)
 {
     Assert(k < center_buffer.size);
 
@@ -301,7 +301,7 @@ _road_bounds_union(Rng2F32 rng, Vec2F32 vec)
 }
 
 g_internal Rng2F32
-_road_bounds_union(Buffer<BoundingBox> center_buffer, U32 start_idx, U32 end_idx)
+_road_bounds_union(Span<BoundingBox> center_buffer, U32 start_idx, U32 end_idx)
 {
     Rng2F32 bounds = rng2f32_inverted_inf();
     for (U32 i = start_idx; i < end_idx; ++i)
@@ -313,7 +313,7 @@ _road_bounds_union(Buffer<BoundingBox> center_buffer, U32 start_idx, U32 end_idx
 }
 
 g_internal Axis2
-_road_split_axis_find(Buffer<BoundingBox> bb_buffer, U32 start_idx, U32 end_idx)
+_road_split_axis_find(Span<BoundingBox> bb_buffer, U32 start_idx, U32 end_idx)
 {
     Rng2F32 bounds = rng2f32_inverted_inf();
     for (U32 i = start_idx; i < end_idx; ++i)
@@ -339,12 +339,12 @@ _road_split_axis_find(Buffer<BoundingBox> bb_buffer, U32 start_idx, U32 end_idx)
 }
 
 g_internal void
-_road_bvh_create(RoadBvh* bvh, Buffer<RoadSegmentCorners> road_segment_buffer, U32 leaf_bb_max)
+_road_bvh_create(RoadBvh* bvh, Span<RoadSegmentCorners> road_segment_buffer, U32 leaf_bb_max)
 {
     if (road_segment_buffer.size == 0) return;
     Arena* arena = bvh->arena;
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<BoundingBox> bb_buffer = buffer_alloc<BoundingBox>(scratch.arena, road_segment_buffer.size);
+    Span<BoundingBox> bb_buffer = span_alloc<BoundingBox>(scratch.arena, road_segment_buffer.size);
 
     // 1. for every element in the buffer, find the center point (used for segmentation)
     for (U32 i = 0; i < bb_buffer.size; i++)
@@ -385,8 +385,8 @@ _road_bvh_create(RoadBvh* bvh, Buffer<RoadSegmentCorners> road_segment_buffer, U
 
     SLLStackPush(bvh_ctx->stack, root);
 
-    Buffer<RoadSegmentCorners> road_segment_buffer_sorted =
-        buffer_alloc<RoadSegmentCorners>(bvh->arena, bvh_ctx->road_segment_buffer.size);
+    Span<RoadSegmentCorners> road_segment_buffer_sorted =
+        span_alloc<RoadSegmentCorners>(bvh->arena, bvh_ctx->road_segment_buffer.size);
     while (bvh_ctx->stack)
     {
         RoadSegmentNode* node = bvh_ctx->stack;
@@ -442,13 +442,13 @@ _road_assert_non_intersecting_edges(glm::vec2* vertices, U32 count)
     AssertAlways(geometry::line_intersection(v1, v2, v3, v0, &_dummy) == false);
 }
 
-g_internal Buffer<RoadSegmentCorners>
-_road_corners_build(Arena* arena, osm::Network* network, Buffer<osm::Edge> edge_buffer, F32 default_road_width,
+g_internal Span<RoadSegmentCorners>
+_road_corners_build(Arena* arena, osm::Network* network, Span<osm::Edge> edge_buffer, F32 default_road_width,
                     const glm::dmat4& ecef_to_local, Map<osm::EdgeId, RoadInfo>* road_info_map)
 {
     prof_scope_marker;
 
-    Buffer<RoadSegmentCorners> corner_buffer = buffer_alloc<RoadSegmentCorners>(arena, edge_buffer.size);
+    Span<RoadSegmentCorners> corner_buffer = span_alloc<RoadSegmentCorners>(arena, edge_buffer.size);
 
     for (U32 i = 0; i < edge_buffer.size; i++)
     {
@@ -498,7 +498,7 @@ _road_corners_build(Arena* arena, osm::Network* network, Buffer<osm::Edge> edge_
 }
 
 g_internal Map<osm::EdgeId, RoadInfo>*
-_road_info_map_create(Arena* arena, osm::Network* network, Buffer<osm::Edge> edge_buffer,
+_road_info_map_create(Arena* arena, osm::Network* network, Span<osm::Edge> edge_buffer,
                       Map<osm::WayId, neta::EdgeList>* neta_edge_map)
 {
     prof_scope_marker;

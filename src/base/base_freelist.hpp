@@ -19,12 +19,12 @@ struct Pow2Freelist
 };
 
 template <typename T>
-struct BufferHandle
+struct SpanHandle
 {
-    Buffer<T> buffer;
+    Span<T> buffer;
     U64 gen_id;
 
-    BufferHandle(T* ptr, U64 size, U64 gen_id)
+    SpanHandle(T* ptr, U64 size, U64 gen_id)
     {
         this->buffer.data = ptr;
         this->buffer.size = size;
@@ -32,23 +32,20 @@ struct BufferHandle
     }
 
     bool
-    buffer_try_get(Buffer<T>* out);
+    span_try_get(Span<T>* out);
 };
 
 Pow2Freelist*
 pow2_freelist_create(Arena* arena, U32 exponent_min = 6, U32 exponent_count = 20);
 
 template <typename T>
-BufferHandle<T>
-buffer_from_pow2_freelist(Arena* arena, Pow2Freelist* pool, U64 size);
+SpanHandle<T>
+span_from_pow2_freelist(Arena* arena, Pow2Freelist* pool, U64 size);
 
 template <typename T>
 bool
-buffer_push_to_freelist(Pow2Freelist* freelist, BufferHandle<T>& handle);
+span_push_to_freelist(Pow2Freelist* freelist, SpanHandle<T>& handle);
 
-template <typename T>
-BufferHandle<T>
-buffer_handle_from_chunk_list(Arena* arena, Pow2Freelist* freelist, ChunkList<T>* list);
 U64
 _pow2_freelist_alloc_size_find(U64 size, U64 arr_offset, U32 exponent_min);
 

@@ -93,7 +93,7 @@ TEST_CASE("Snapshots and resets clear way counts without rebuilding the road net
         {.id = 3, .event_type = (S64)city::AgentEventType::Arrival, .way_id = 456},
         {.id = 4, .event_type = 3, .way_id = 456},
     };
-    Buffer<city::AgentUpdate> updates = {.data = snapshot, .size = ArrayCount(snapshot)};
+    Span<city::AgentUpdate> updates = {.data = snapshot, .size = ArrayCount(snapshot)};
     simulation.reconcile_snapshot(updates);
     for (auto event : updates) simulation.update_slot(event);
     CHECK(*simulation.agent_count_by_way.get(123) == 0);
@@ -199,7 +199,7 @@ TEST_CASE("Full snapshots retire absent agents before allocating replacements")
 
     // Polling skipped the first agent's arrival and now contains another active agent.
     city::AgentUpdate replacement = {.id = 2, .event_type = 1};
-    Buffer<city::AgentUpdate> snapshot = {.data = &replacement, .size = 1};
+    Span<city::AgentUpdate> snapshot = {.data = &replacement, .size = 1};
     simulation.reconcile_snapshot(snapshot);
     CHECK(simulation.agents_active.item_in_use_count == 0);
     slot = simulation.update_slot(replacement);
@@ -243,8 +243,8 @@ TEST_CASE("Delayed full snapshots do not recreate completed trips in a full pool
         handles[index] = slot.agent->handle;
     }
 
-    Buffer<city::AgentUpdate> pending = {.data = events, .size = ArrayCount(events)};
-    Buffer<city::AgentUpdate> ready = city::simulator_events_ready(scratch.arena, pending, 109);
+    Span<city::AgentUpdate> pending = {.data = events, .size = ArrayCount(events)};
+    Span<city::AgentUpdate> ready = city::simulator_events_ready(scratch.arena, pending, 109);
     ready = city::simulator_snapshot_latest_events(scratch.arena, ready);
     REQUIRE(ready.size == 3);
     CHECK(ready[0].event_type == (S64)city::AgentEventType::Arrival);
@@ -281,7 +281,7 @@ TEST_CASE("Snapshot compaction preserves final event order at equal timestamps")
         {.id = 7, .time = 100, .event_type = (S64)city::AgentEventType::Arrival},
         {.id = 7, .time = 100, .event_type = 1},
     };
-    Buffer<city::AgentUpdate> ready = {.data = events, .size = ArrayCount(events)};
+    Span<city::AgentUpdate> ready = {.data = events, .size = ArrayCount(events)};
     ready = city::simulator_snapshot_latest_events(scratch.arena, ready);
     REQUIRE(ready.size == 2);
     CHECK(ready[0].id == 8);

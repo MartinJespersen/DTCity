@@ -40,24 +40,24 @@ struct TileMeshBvhEntry
     // render::TileBvhGpuNode in mesh space; leaf ranges address this index buffer.
     render::MeshHandle mesh;
     // Owned by the tile batch. Ready with the mesh after the upload completion callback.
-    render::Handle triangle_bvh_buffer;
+    render::Buffer triangle_bvh_buffer;
 };
 
 struct TileMeshBvhBuild
 {
-    Buffer<shader::TileBvhGpuNode> nodes;
-    Buffer<U32> indices;
+    Span<shader::TileBvhGpuNode> nodes;
+    Span<U32> indices;
 };
 
 // Builds a balanced tree and a reordered copy of the triangle indices in arena.
 // Does not change input geometry. Empty input produces empty output buffers.
 TileMeshBvhBuild
-tile_mesh_bvh_build(Arena* arena, Buffer<const render::TileVertex> vertices, Buffer<const U32> indices);
+tile_mesh_bvh_build(Arena* arena, Span<const render::TileVertex> vertices, Span<const U32> indices);
 
 // Prepares metadata from the final city-local mesh on a worker. Does not allocate,
 // retain GPU resources, or register the entry. Mesh handles are owned by the tile batch.
 TileMeshBvhEntry
-tile_mesh_bvh_entry_create(Buffer<const render::TileVertex> vertices, Buffer<const U32> indices,
+tile_mesh_bvh_entry_create(Span<const render::TileVertex> vertices, Span<const U32> indices,
                            render::MeshHandle mesh, U64 mesh_revision);
 
 // The caller maps request IDs back to agents.
@@ -147,8 +147,8 @@ class TileBvh
     // advance pending work. Never waits for workers or the GPU.
     // The returned handle is borrowed until the next update/destroy; submit retains it.
     render::TileBvhHandle
-    update(Buffer<const TileMeshBvhEntry> changed_entries,
-           Buffer<const PoolHandle> removed_entries);
+    update(Span<const TileMeshBvhEntry> changed_entries,
+           Span<const PoolHandle> removed_entries);
 
   private:
     void
@@ -196,12 +196,12 @@ class TileHeightSampler
     // Returns false if the resource is not ready or no submission slot is available.
     // Does not wait for the GPU. A ready empty BVH produces misses.
     B32
-    submit(render::TileBvhHandle bvh_resource, Buffer<const TileHeightQuery> queries);
+    submit(render::TileBvhHandle bvh_resource, Span<const TileHeightQuery> queries);
 
     // Copies completed results into caller-owned storage and returns the number written.
     // Uncollected results remain available. Zero means no results were copied.
     U32
-    collect(Buffer<TileHeightResult> results);
+    collect(Span<TileHeightResult> results);
 };
 
 } // namespace city

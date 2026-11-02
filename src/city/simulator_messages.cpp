@@ -82,11 +82,11 @@ simulator_playback_advance(F64 playback, F64 delta_seconds, F64 timestamp_end)
 }
 
 g_internal simdjson::error_code
-simulator_events_from_json(Arena* arena, simdjson::ondemand::array& array, Buffer<AgentUpdate>* out_buffer)
+simulator_events_from_json(Arena* arena, simdjson::ondemand::array& array, Span<AgentUpdate>* out_buffer)
 {
     U64 element_count = 0;
     JSON_TRY(array.count_elements().get(element_count));
-    Buffer<AgentUpdate> events = buffer_alloc<AgentUpdate>(arena, element_count);
+    Span<AgentUpdate> events = span_alloc<AgentUpdate>(arena, element_count);
     U64 index = 0;
     for (auto object : array)
     {
@@ -117,8 +117,8 @@ simulator_events_from_json(Arena* arena, simdjson::ondemand::array& array, Buffe
     return simdjson::SUCCESS;
 }
 
-g_internal Buffer<AgentUpdate>
-simulator_events_ready(Arena* arena, Buffer<AgentUpdate>& pending, F64 playback)
+g_internal Span<AgentUpdate>
+simulator_events_ready(Arena* arena, Span<AgentUpdate>& pending, F64 playback)
 {
     // Server events are chronological; retain the future portion for later frames.
     U64 ready_count = 0;
@@ -126,7 +126,7 @@ simulator_events_ready(Arena* arena, Buffer<AgentUpdate>& pending, F64 playback)
     {
         ++ready_count;
     }
-    Buffer<AgentUpdate> ready = buffer_alloc<AgentUpdate>(arena, ready_count);
+    Span<AgentUpdate> ready = span_alloc<AgentUpdate>(arena, ready_count);
     for (U64 index = 0; index < ready_count; ++index)
     {
         ready.data[index] = pending.data[index];
@@ -140,8 +140,8 @@ simulator_events_ready(Arena* arena, Buffer<AgentUpdate>& pending, F64 playback)
     return ready;
 }
 
-g_internal Buffer<AgentUpdate>
-simulator_snapshot_latest_events(Arena* arena, Buffer<AgentUpdate> ready)
+g_internal Span<AgentUpdate>
+simulator_snapshot_latest_events(Arena* arena, Span<AgentUpdate> ready)
 {
     ScratchScope scratch = ScratchScope(&arena, 1);
     Map<S64, U64>* latest_indices = Map<S64, U64>::create(scratch.arena, Max(ready.size, 1));

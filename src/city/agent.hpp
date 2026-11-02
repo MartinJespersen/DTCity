@@ -32,7 +32,7 @@ struct AgentModelRenderInfo
 {
     // rendering
     Array<render::AgentModelInfo> geometry;
-    Array<render::Handle> texture_handles;
+    Array<render::Image> texture_handles;
 };
 struct Agent
 {
@@ -120,7 +120,7 @@ struct AgentSim
     void
     update_positions(F64 playback_time);
     void
-    reconcile_snapshot(Buffer<AgentUpdate> updates);
+    reconcile_snapshot(Span<AgentUpdate> updates);
     void
     reset() noexcept;
 
@@ -160,7 +160,7 @@ class AgentSystem
     void
     update(AgentSim& simulation, ui::Camera* camera,
            render::MeshHandle& hover_icon_mesh_handle, cesium::TilesetRenderer* tileset,
-           Buffer<AgentUpdate>& agent_updates, bool agent_reset, bool snapshot_received, F32 agent_scale_factor, glm::dmat4& ecef_to_local, F64 playback_time);
+           Span<AgentUpdate>& agent_updates, bool agent_reset, bool snapshot_received, F32 agent_scale_factor, glm::dmat4& ecef_to_local, F64 playback_time);
 
     void
     height_updates_start(AgentSim& simulation);

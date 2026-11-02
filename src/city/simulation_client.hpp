@@ -29,7 +29,7 @@ class SimulationClient
     struct StreamUpdate
     {
         UpdateType update_type;
-        Buffer<AgentUpdate> batch;
+        Span<AgentUpdate> batch;
         SimulationMetadata metadata;
     };
 

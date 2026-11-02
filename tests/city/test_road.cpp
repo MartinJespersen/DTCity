@@ -11,13 +11,13 @@ namespace render
 ThreadWorkerCmdCtx* thread_ctx_create() { return &road_renderer.commands; }
 void thread_cmd_buffer_record(ThreadWorkerCmdCtx*) {}
 void thread_cmd_buffer_end(ThreadWorkerCmdCtx*) { ++road_renderer.submitted; }
-Handle _buffer_load_sync(ThreadWorkerCmdCtx*, BufferInfo*, String8)
+Buffer _buffer_load_sync(ThreadWorkerCmdCtx*, BufferInfo*, String8)
 {
-    return Handle((void*)(++road_renderer.created), 1, HandleType::Buffer);
+    return render::Buffer{(void*)(++road_renderer.created), 1};
 }
-bool is_handle_zero(Handle handle) { return handle.u64 == 0; }
-bool is_resource_loaded(Handle handle) { return road_renderer.loaded[handle.u64]; }
-void handle_destroy_deferred(Handle handle)
+bool is_handle_zero(Buffer handle) { return handle.u64 == 0; }
+bool is_resource_loaded(Buffer handle) { return road_renderer.loaded[handle.u64]; }
+void handle_destroy_deferred(Buffer handle)
 {
     if (!handle.u64) return;
     CHECK_FALSE(road_renderer.released[handle.u64]);
@@ -31,18 +31,18 @@ MappedHandle<T>
 mapped_buffer_create(Arena* arena, ThreadWorkerCmdCtx*, BufferType, String8, U64 element_count)
 {
     MappedHandle<T> result = {};
-    result.buffer = buffer_alloc<MappedHandleFrame<T>>(arena, MAX_FRAMES_IN_FLIGHT);
+    result.buffer = span_alloc<MappedHandleFrame<T>>(arena, MAX_FRAMES_IN_FLIGHT);
     for (auto& frame : result.buffer)
     {
-        frame.data = buffer_alloc<T>(arena, element_count).data;
-        frame.handle = Handle((void*)(++road_renderer.created), 1, HandleType::Buffer);
+        frame.data = span_alloc<T>(arena, element_count).data;
+        frame.handle = render::Buffer{(void*)(++road_renderer.created), 1};
     }
     return result;
 }
 
 template <typename T>
 void
-mapped_buffer_add(MappedHandle<T> handle, Buffer<T> data)
+mapped_buffer_add(MappedHandle<T> handle, Span<T> data)
 {
     ++road_renderer.count_updates;
     MemoryCopy(handle.buffer[road_renderer.frame_index].data, data.data, data.size * sizeof(T));
@@ -60,7 +60,7 @@ TEST_CASE("Road worker owns its input path and builds a private persistent resul
     defer(os_delete_file_at_path(meta));
     REQUIRE_FALSE(cache_write(file, S(R"({"type":"FeatureCollection","features":[]})"), S("roads")));
     osm::Network network(8, 8);
-    network.edge_structure.edges = buffer_alloc<osm::Edge>(network.allocator.arena, 1);
+    network.edge_structure.edges = span_alloc<osm::Edge>(network.allocator.arena, 1);
     network.edge_structure.edges[0] = {.id = 9, .node_id_from = 1, .node_id_to = 2, .way_id = 123};
     network.ecef_location_map->insert(network.allocator.arena, 1, osm::ecef_location_create(1, vec_3f64(0, 0, 0)));
     network.ecef_location_map->insert(network.allocator.arena, 2, osm::ecef_location_create(2, vec_3f64(10, 10, 0)));
@@ -113,8 +113,8 @@ TEST_CASE("Road publication transfers ownership and waits for upload readiness")
         city::RoadBuildTask task = {};
         task.result = std::make_unique<city::Road>();
         task.result->pending_bvh.road_segment_buffer_sorted =
-            buffer_alloc<city::RoadSegmentCorners>(task.result->pending_bvh.arena, 1);
-        task.result->way_ids = buffer_alloc<osm::WayId>(task.result->allocator.arena, 2);
+            span_alloc<city::RoadSegmentCorners>(task.result->pending_bvh.arena, 1);
+        task.result->way_ids = span_alloc<osm::WayId>(task.result->allocator.arena, 2);
         task.result->way_ids[1] = 123;
         task.result->pending_bvh.road_segment_buffer_sorted[0].way_index = 1;
         city::_road_upload(task.result.get());
@@ -175,7 +175,7 @@ TEST_CASE("Way counts share indices across sorted segments and clear every frame
         {.id = 1, .way_id = 123}, {.id = 2, .way_id = 0}, {.id = 3, .way_id = 123},
         {.id = 4, .way_id = -7}, {.id = 5, .way_id = 0},
     };
-    Buffer<city::RoadSegmentCorners> segments = buffer_alloc<city::RoadSegmentCorners>(owner.arena, ArrayCount(edges));
+    Span<city::RoadSegmentCorners> segments = span_alloc<city::RoadSegmentCorners>(owner.arena, ArrayCount(edges));
     for (U32 index = 0; index < segments.size; ++index)
     {
         segments[index].edge_id = edges[index].id;

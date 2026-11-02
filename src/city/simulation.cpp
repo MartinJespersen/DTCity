@@ -56,7 +56,7 @@ Simulation::update(Arena* arena, const ServerUpdate& input, bool playback_change
     {
         // A reply contains a complete state plus lookahead, replacing the previous window.
         arena_clear(event_allocator.arena);
-        pending_events = buffer_alloc<AgentUpdate>(event_allocator.arena, received.batch.size);
+        pending_events = span_alloc<AgentUpdate>(event_allocator.arena, received.batch.size);
         for (U64 index = 0; index < received.batch.size; ++index)
         {
             pending_events.data[index] = received.batch.data[index];
@@ -64,7 +64,7 @@ Simulation::update(Arena* arena, const ServerUpdate& input, bool playback_change
                 push_str8_copy(event_allocator.arena, received.batch.data[index].original_id);
         }
     }
-    Buffer<AgentUpdate> ready = simulator_events_ready(arena, pending_events, input.playback);
+    Span<AgentUpdate> ready = simulator_events_ready(arena, pending_events, input.playback);
     if (snapshot_received)
     {
         // Apply current state without recreating trips that ended while the query ran.

@@ -46,7 +46,7 @@ tile_height_batch_create(U32 capacity)
 
 B32
 tile_height_batch_submit(TileHeightBatchHandle handle, TileBvhHandle bvh,
-                         Buffer<const shader::TileHeightGpuQuery> queries)
+                         Span<const shader::TileHeightGpuQuery> queries)
 {
     auto& batch = tile_bvh_test::height_batches[handle.idx];
     Assert(batch.live && batch.count == batch.collected);
@@ -64,7 +64,7 @@ tile_height_batch_submit(TileHeightBatchHandle handle, TileBvhHandle bvh,
 }
 
 U32
-tile_height_batch_collect(TileHeightBatchHandle handle, Buffer<shader::TileHeightGpuResult> results)
+tile_height_batch_collect(TileHeightBatchHandle handle, Span<shader::TileHeightGpuResult> results)
 {
     auto& batch = tile_bvh_test::height_batches[handle.idx];
     if (!batch.ready)
@@ -93,7 +93,7 @@ tile_height_batch_destroy(TileHeightBatchHandle handle)
 }
 
 void
-buffer_retain(Handle handle)
+buffer_retain(Buffer handle)
 {
     if (!handle.u64)
         return;
@@ -102,7 +102,7 @@ buffer_retain(Handle handle)
 }
 
 void
-handle_destroy_deferred(Handle handle)
+handle_destroy_deferred(Buffer handle)
 {
     if (!handle.u64)
         return;
@@ -112,8 +112,8 @@ handle_destroy_deferred(Handle handle)
 }
 
 TileBvhHandle
-tile_bvh_resource_create(Buffer<const Rng3F32> bounds, Buffer<const TileBvhGpuEntry> entries,
-                         Buffer<const TileBvhMeshBuffers> meshes)
+tile_bvh_resource_create(Span<const Rng3F32> bounds, Span<const TileBvhGpuEntry> entries,
+                         Span<const TileBvhMeshBuffers> meshes)
 {
     Assert(bounds.size == entries.size && meshes.size == entries.size);
     auto& backend = tile_bvh_test::backend;

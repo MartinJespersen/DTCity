@@ -16,13 +16,13 @@ node_buffer_from_simd_json(Arena* arena, String8 json, U64 node_hashmap_size)
     U32 error_num = 0;
     bool error_ret = false;
 
-    Buffer<osm::WgsNodeList> nodes = {};
+    Span<osm::WgsNodeList> nodes = {};
     if (error)
     {
         goto early_ret;
     }
 
-    nodes = buffer_alloc<osm::WgsNodeList>(arena, node_hashmap_size);
+    nodes = span_alloc<osm::WgsNodeList>(arena, node_hashmap_size);
     {
         simdjson::ondemand::array elements;
         error = doc["elements"].get(elements);
@@ -82,7 +82,7 @@ way_buffer_from_simd_json(Arena* arena, String8 json)
     U32 error_num = 0;
     bool error_ret = false;
 
-    Buffer<osm::Way> way_buffer = {};
+    Span<osm::Way> way_buffer = {};
     U64 way_index = 0;
     U64 way_count = 0;
 
@@ -105,7 +105,7 @@ way_buffer_from_simd_json(Arena* arena, String8 json)
         }
     }
 
-    way_buffer = buffer_alloc<osm::Way>(arena, way_count);
+    way_buffer = span_alloc<osm::Way>(arena, way_count);
     for (auto elem : elements)
     {
         std::string_view elem_key;
@@ -150,7 +150,7 @@ way_buffer_from_simd_json(Arena* arena, String8 json)
             }
 
             // Reset and iterate again to store the tags
-            way->tags = buffer_alloc<osm::Tag>(arena, tag_count);
+            way->tags = span_alloc<osm::Tag>(arena, tag_count);
             U64 tag_cur_index = 0;
             for (auto tag : tags_object)
             {

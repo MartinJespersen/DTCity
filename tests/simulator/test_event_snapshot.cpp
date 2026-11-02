@@ -4,13 +4,13 @@ TEST_CASE("client consumes events at or before playback and owns emitted IDs")
 {
     Arena* arena = arena_alloc();
     defer(arena_release(arena));
-    Buffer<city::AgentUpdate> pending = buffer_alloc<city::AgentUpdate>(arena, 3);
+    Span<city::AgentUpdate> pending = span_alloc<city::AgentUpdate>(arena, 3);
     pending.data[0].time = 9;
     pending.data[1].time = 10;
     pending.data[2].time = 11;
     pending.data[0].original_id = push_str8_copy(arena, S("agent"));
     U8* original_id = pending.data[0].original_id.str;
-    Buffer<city::AgentUpdate> ready = city::simulator_events_ready(arena, pending, 10);
+    Span<city::AgentUpdate> ready = city::simulator_events_ready(arena, pending, 10);
     REQUIRE(ready.size == 2);
     CHECK(ready.data[0].time == 9);
     CHECK(ready.data[1].time == 10);
@@ -172,7 +172,7 @@ TEST_CASE("Motion streams reconstruct seeks and advance agents between replies")
         simdjson::ondemand::array events;
         error = doc["stream"].get_array().get(events);
         REQUIRE(error == simdjson::SUCCESS);
-        Buffer<city::AgentUpdate> pending = {};
+        Span<city::AgentUpdate> pending = {};
         error = city::simulator_events_from_json(scratch.arena, events, &pending);
         REQUIRE(error == simdjson::SUCCESS);
         REQUIRE(pending.size == 3);
@@ -181,7 +181,7 @@ TEST_CASE("Motion streams reconstruct seeks and advance agents between replies")
         const F64 frame_times[] = {seek_time, 17.5, 20, 22, 25};
         for (F64 playback : frame_times)
         {
-            Buffer<city::AgentUpdate> ready = city::simulator_events_ready(scratch.arena, pending, playback);
+            Span<city::AgentUpdate> ready = city::simulator_events_ready(scratch.arena, pending, playback);
             for (const city::AgentUpdate& update : ready)
             {
                 city::AgentSlotUpdate slot = simulation.update_slot(update);

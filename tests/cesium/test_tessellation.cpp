@@ -223,7 +223,7 @@ TEST_CASE("triangle clipping returns a valid polygon partition")
     Arena* arena = arena_alloc();
     defer(arena_release(arena));
 
-    auto polygon_twice_area = [](Buffer<glm::vec2> polygon) -> F64
+    auto polygon_twice_area = [](Span<glm::vec2> polygon) -> F64
     {
         F64 twice_area = 0.0;
         for (U64 vertex_idx = 0; vertex_idx < polygon.size; ++vertex_idx)
@@ -235,7 +235,7 @@ TEST_CASE("triangle clipping returns a valid polygon partition")
         return twice_area;
     };
 
-    auto check_polygon = [&](Buffer<glm::vec2> polygon)
+    auto check_polygon = [&](Span<glm::vec2> polygon)
     {
         REQUIRE(polygon.size >= 3);
 
@@ -263,13 +263,13 @@ TEST_CASE("triangle clipping returns a valid polygon partition")
             partition_twice_area += polygon_twice_area(result.inner);
         }
 
-        for (Buffer<glm::vec2> outer_polygon : result.outer)
+        for (Span<glm::vec2> outer_polygon : result.outer)
         {
             check_polygon(outer_polygon);
             partition_twice_area += polygon_twice_area(outer_polygon);
         }
 
-        Buffer<glm::vec2> triangle_polygon = {
+        Span<glm::vec2> triangle_polygon = {
             .data = triangle.v,
             .size = ArrayCount(triangle.v),
         };
@@ -422,7 +422,7 @@ TEST_CASE("polygon cleanup removes closing and non-adjacent duplicate vertices")
     glm::vec2 vertices[] = {
         {0.0f, 0.0f}, {2.0f, 0.0f}, {0.0f, 0.0f}, {2.0f, 2.0f}, {0.0f, 2.0f}, {0.0f, 0.0f},
     };
-    Buffer<glm::vec2> polygon = {
+    Span<glm::vec2> polygon = {
         .data = vertices,
         .size = ArrayCount(vertices),
     };
@@ -441,7 +441,7 @@ TEST_CASE("inner and outer clipping polygons can be tessellated")
     Arena* arena = arena_alloc();
     defer(arena_release(arena));
 
-    auto check_polygon_tessellation = [&](Buffer<glm::vec2> polygon)
+    auto check_polygon_tessellation = [&](Span<glm::vec2> polygon)
     {
         REQUIRE(polygon.size >= 3);
         REQUIRE(polygon.size <= 4);
@@ -499,7 +499,7 @@ TEST_CASE("inner and outer clipping polygons can be tessellated")
 
     REQUIRE(clip_result.outer.size == 3);
     U64 outer_polygon_idx = 0;
-    for (Buffer<glm::vec2> outer_polygon : clip_result.outer)
+    for (Span<glm::vec2> outer_polygon : clip_result.outer)
     {
         CAPTURE(outer_polygon_idx);
         check_polygon_tessellation(outer_polygon);
@@ -531,7 +531,7 @@ TEST_CASE("convex polygon triangulation preserves area and emits counter-clockwi
                 glm::dvec2 b = ordered[(i + 1) % count];
                 polygon_area += a.x * b.y - a.y * b.x;
             }
-            Buffer<glm::vec2> polygon = {.data = ordered, .size = count};
+            Span<glm::vec2> polygon = {.data = ordered, .size = count};
             geometry::PolygonMesh2d mesh = geometry::convex_polygon_triangulate(arena, polygon);
             REQUIRE(mesh.indices.size == (count - 2) * 3);
             F64 triangle_area = 0.0;
@@ -554,7 +554,7 @@ TEST_CASE("convex polygon triangulation preserves area and emits counter-clockwi
     }
 
     glm::vec2 collinear[] = {{0, 0}, {1, 0}, {2, 0}};
-    Buffer<glm::vec2> line = {.data = collinear, .size = ArrayCount(collinear)};
+    Span<glm::vec2> line = {.data = collinear, .size = ArrayCount(collinear)};
     geometry::PolygonMesh2d empty = geometry::convex_polygon_triangulate(arena, line);
     CHECK(empty.indices.size == 0);
 }
@@ -576,7 +576,7 @@ TEST_CASE("convex quad triangulation chooses the diagonal with better worst tria
                 U32 source = (offset + (reverse ? 4 - i : i)) % 4;
                 ordered[i] = vertices[source];
             }
-            Buffer<glm::vec2> polygon = {.data = ordered, .size = 4};
+            Span<glm::vec2> polygon = {.data = ordered, .size = 4};
             geometry::PolygonMesh2d mesh = geometry::convex_polygon_triangulate(arena, polygon);
             REQUIRE(mesh.indices.size == 6);
             F64 worst_quality = 1.0;
@@ -636,12 +636,12 @@ TEST_CASE("multiple road quads partition a coarse triangle without losing area")
             {8.0f, 15.0f},
         }},
     };
-    Buffer<geometry::Quad2d> quad_buffer = {
+    Span<geometry::Quad2d> quad_buffer = {
         .data = quads,
         .size = ArrayCount(quads),
     };
 
-    Buffer<geometry::ClassifiedTriangle2d> partition = geometry::triangle_partition_by_quads(arena, triangle, quad_buffer);
+    Span<geometry::ClassifiedTriangle2d> partition = geometry::triangle_partition_by_quads(arena, triangle, quad_buffer);
     REQUIRE(partition.size > 0);
 
     bool found_terrain = false;

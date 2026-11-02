@@ -280,7 +280,7 @@ ThreadPool*
 thread_pool_create(Arena* arena, U32 thread_count, U32 mpmc_queue_size, U32 main_thread_queue_size)
 {
     ThreadPool* thread_info = PushStruct(arena, ThreadPool);
-    thread_info->thread_handles = buffer_alloc<OS_Handle>(arena, thread_count);
+    thread_info->thread_handles = span_alloc<OS_Handle>(arena, thread_count);
     thread_info->thread_count = thread_count;
     thread_info->kill_switch = 0;
     thread_info->work_generation.store(0);

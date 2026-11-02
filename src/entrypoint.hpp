@@ -66,7 +66,7 @@ struct Context
     B32 running;
     String8 cwd;
     String8 data_dir;
-    Buffer<String8> data_subdirs;
+    Span<String8> data_subdirs;
 
     Arena* arena_frame;
     Arena* arena;
@@ -101,7 +101,7 @@ dt_imgui_setup(vulkan::Context* vk_ctx, io::IO* io_ctx);
 static void
 dt_main_loop(void* ptr);
 
-static Buffer<String8>
+static Span<String8>
 dt_dir_create(Arena* arena, String8 parent, dt_DataDirPair* dirs, U32 count);
 
 static void

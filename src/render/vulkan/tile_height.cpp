@@ -74,7 +74,7 @@ tile_height_batch_create(U32 capacity)
 
 B32
 tile_height_batch_submit(TileHeightBatchHandle handle, TileBvhHandle bvh,
-                         Buffer<const shader::TileHeightGpuQuery> queries)
+                         Span<const shader::TileHeightGpuQuery> queries)
 {
     prof_scope_marker; // NOLINT(bugprone-reserved-identifier)
     vulkan::TileHeightBatch* batch = {};
@@ -97,9 +97,9 @@ tile_height_batch_submit(TileHeightBatchHandle handle, TileBvhHandle bvh,
     VK_CHECK_RESULT(vmaCopyMemoryToAllocation(context->asset_manager->allocator, queries.data,
         batch->queries.allocation, 0, queries.size * sizeof(shader::TileHeightGpuQuery)));
     shader::TileHeightPushConstants constants = {};
-    constants.nodes = vulkan::asset_manager_buffer_item_get(view.node_buffer)->item.buffer_alloc.device_address;
-    constants.entries = vulkan::asset_manager_buffer_item_get(view.entry_buffer)->item.buffer_alloc.device_address;
-    constants.meshes = vulkan::asset_manager_buffer_item_get(view.mesh_address_buffer)->item.buffer_alloc.device_address;
+    constants.nodes = vulkan::asset_manager_buffer_item_get(view.node_buffer)->item.span_alloc.device_address;
+    constants.entries = vulkan::asset_manager_buffer_item_get(view.entry_buffer)->item.span_alloc.device_address;
+    constants.meshes = vulkan::asset_manager_buffer_item_get(view.mesh_address_buffer)->item.span_alloc.device_address;
     constants.queries = batch->queries.device_address;
     constants.results = batch->results.device_address;
     constants.node_count = view.node_count;
@@ -112,7 +112,7 @@ tile_height_batch_submit(TileHeightBatchHandle handle, TileBvhHandle bvh,
         // End the GPU zone while this command buffer is still recording.
         TracyVkZone(context->tracy_ctx[context->current_frame], batch->command, "tile_height_sampling"); // NOLINT(bugprone-reserved-identifier)
         vulkan::_tile_height_dispatch_record(batch->command, context->tile_height_pipeline, constants,
-                                            batch->results.buffer, batch->readback.buffer_alloc.buffer);
+                                            batch->results.buffer, batch->readback.span_alloc.buffer);
     }
     // Height batches also run when swapchain rendering skips a frame.
     TracyVkCollect(context->tracy_ctx[context->current_frame], batch->command);
@@ -128,7 +128,7 @@ tile_height_batch_submit(TileHeightBatchHandle handle, TileBvhHandle bvh,
 }
 
 U32
-tile_height_batch_collect(TileHeightBatchHandle handle, Buffer<shader::TileHeightGpuResult> results)
+tile_height_batch_collect(TileHeightBatchHandle handle, Span<shader::TileHeightGpuResult> results)
 {
     prof_scope_marker; // NOLINT(bugprone-reserved-identifier)
     vulkan::TileHeightBatch* batch = {};
@@ -144,7 +144,7 @@ tile_height_batch_collect(TileHeightBatchHandle handle, Buffer<shader::TileHeigh
     else
     {
         auto* manager = vulkan::asset_manager_get();
-        VK_CHECK_RESULT(vmaInvalidateAllocation(manager->allocator, batch->readback.buffer_alloc.allocation, 0, VK_WHOLE_SIZE));
+        VK_CHECK_RESULT(vmaInvalidateAllocation(manager->allocator, batch->readback.span_alloc.allocation, 0, VK_WHOLE_SIZE));
         auto* source = static_cast<const shader::TileHeightGpuResult*>(batch->readback.mapped_ptr);
         MemoryCopy(results.data, source + batch->collected_count, count * sizeof(shader::TileHeightGpuResult));
     }
@@ -182,7 +182,7 @@ _tile_height_pipeline_initialize(String8 shader_path)
     ScratchScope scratch = ScratchScope(0, 0);
     Context* context = ctx_get();
     String8 path = str8_path_from_str8_list(scratch.arena, {shader_path, S("bin"), S("tile_height_comp.spv")});
-    Buffer<U8> bytes = io::file_read(scratch.arena, path);
+    Span<U8> bytes = io::file_read(scratch.arena, path);
     VK_CHECK_RESULT(_tile_height_pipeline_create(context->device, {reinterpret_cast<const U32*>(bytes.data), bytes.size / sizeof(U32)},
                                                  &context->tile_height_pipeline));
 }

@@ -25,8 +25,8 @@ Network::Network(U64 node_hashmap_size, U64 way_hashmap_size) noexcept
       edge_structure{.edges = {}, .edge_map = Map<EdgeId, Edge*>(&this->allocator, 1024)}
 {
     Debug_SetName(this->allocator.arena, "OSM network arena");
-    this->node_hashmap = buffer_alloc<NodeList>(this->allocator.arena, node_hashmap_size);
-    this->way_hashmap = buffer_alloc<WayList>(this->allocator.arena, way_hashmap_size);
+    this->node_hashmap = span_alloc<NodeList>(this->allocator.arena, node_hashmap_size);
+    this->way_hashmap = span_alloc<WayList>(this->allocator.arena, way_hashmap_size);
     this->ecef_location_map = Map<NodeId, EcefLocation>::create(this->allocator.arena, node_hashmap_size);
     this->wgs_location_map = Map<NodeId, WgsLocation>::create(this->allocator.arena, node_hashmap_size);
 }
@@ -64,7 +64,7 @@ way_find(Network* network, WayId way_id)
 }
 
 TagResult
-tag_find(Arena* arena, Buffer<Tag> tags, String8 tag_to_find)
+tag_find(Arena* arena, Span<Tag> tags, String8 tag_to_find)
 {
     TagResult result = {};
     result.result = TagResultEnum::NotFound;
@@ -110,7 +110,7 @@ g_internal void
 _highway_edges_create(Network* network)
 {
     prof_scope_marker;
-    Buffer<osm::Way> way_buf = network->ways_arr[enum_idx(osm::WayType::Highway)];
+    Span<osm::Way> way_buf = network->ways_arr[enum_idx(osm::WayType::Highway)];
 
     ChunkList<Edge>* chunk_list = chunk_list_create<Edge>(network->allocator.arena, 1024);
     for (const osm::Way& way : way_buf)
@@ -136,7 +136,7 @@ _highway_edges_create(Network* network)
         }
     }
 
-    Buffer<Edge> edge_buffer = buffer_from_chunk_list(network->allocator.arena, chunk_list);
+    Span<Edge> edge_buffer = span_from_chunk_list(network->allocator.arena, chunk_list);
     Map<S64, Edge*>* edge_map = &network->edge_structure.edge_map;
     for (Edge* edge = edge_buffer.begin(); edge < edge_buffer.end(); edge++)
     {
@@ -147,7 +147,7 @@ _highway_edges_create(Network* network)
 }
 
 g_internal WgsNode*
-_wgs_node_find(Buffer<WgsNodeList> node_hashmap, U64 node_id)
+_wgs_node_find(Span<WgsNodeList> node_hashmap, U64 node_id)
 {
     WgsNodeList* node_list = &node_hashmap.data[node_id % node_hashmap.size];
 
@@ -220,7 +220,7 @@ _parse_osm_data(osm::Network* osm_network, String8 file_content)
         return true;
     }
 
-    Buffer<Way> ways = osm_way_parse_result.ways;
+    Span<Way> ways = osm_way_parse_result.ways;
     for (U32 way_type_idx = 0; way_type_idx < enum_idx(WayType::Count); ++way_type_idx)
     {
         ChunkList<Way>* way_chunk_list = chunk_list_create<Way>(scratch.arena, 1024);
@@ -258,8 +258,8 @@ _parse_osm_data(osm::Network* osm_network, String8 file_content)
             }
         }
 
-        osm_network->node_id_arr[way_type_idx] = buffer_from_chunk_list(osm_network->allocator.arena, node_id_chunk_list);
-        osm_network->ways_arr[way_type_idx] = buffer_from_chunk_list(osm_network->allocator.arena, way_chunk_list);
+        osm_network->node_id_arr[way_type_idx] = span_from_chunk_list(osm_network->allocator.arena, node_id_chunk_list);
+        osm_network->ways_arr[way_type_idx] = span_from_chunk_list(osm_network->allocator.arena, way_chunk_list);
     }
 
     _highway_edges_create(osm_network);

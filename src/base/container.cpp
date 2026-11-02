@@ -7,10 +7,10 @@
 //~mgj: Container
 
 ////////////////////////////////
-Buffer<String8>
-str8_buffer_from_c_string(Arena* arena, std::initializer_list<const char*> strings)
+Span<String8>
+str8_span_from_c_string(Arena* arena, std::initializer_list<const char*> strings)
 {
-    Buffer<String8> buffer = buffer_alloc<String8>(arena, strings.size());
+    Span<String8> buffer = span_alloc<String8>(arena, strings.size());
     U32 index = 0;
     for (const char* const* str = strings.begin(); str != strings.end(); ++str)
     {
@@ -33,7 +33,7 @@ str8_path_from_str8_list(Arena* arena, std::initializer_list<String8> strings)
 }
 
 String8
-CreatePathFromStrings(Arena* arena, Buffer<String8> path_elements)
+CreatePathFromStrings(Arena* arena, Span<String8> path_elements)
 {
     String8List path_list = {0};
     StringJoin join_params = {.sep = os_path_delimiter()};
@@ -52,10 +52,10 @@ CreatePathFromStrings(Arena* arena, Buffer<String8> path_elements)
 namespace io
 {
 
-Buffer<U8>
+Span<U8>
 file_read(Arena* arena, String8 filename)
 {
-    Buffer<U8> buffer = {0};
+    Span<U8> buffer = {0};
     FILE* file = fopen((const char*)filename.str, "rb");
     defer(fclose(file));
     Assert(file != nullptr);
@@ -81,7 +81,7 @@ file_read(Arena* arena, String8 filename)
 //~mgj: Strings functions
 
 char**
-c_str_arr_from_str8_buffer(Arena* arena, Buffer<String8> buffer)
+c_str_arr_from_str8_span(Arena* arena, Span<String8> buffer)
 {
     char** arr = PushArray(arena, char*, buffer.size);
 

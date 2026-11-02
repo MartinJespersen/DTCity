@@ -136,7 +136,7 @@ AgentSim::update_positions(F64 playback_time)
 }
 
 void
-AgentSim::reconcile_snapshot(Buffer<AgentUpdate> updates)
+AgentSim::reconcile_snapshot(Span<AgentUpdate> updates)
 {
     // Full replies describe current state, so missed arrivals cannot leave ghost agents.
     ScratchScope scratch = ScratchScope(&this->allocator.arena, 1);

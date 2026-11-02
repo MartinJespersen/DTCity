@@ -13,12 +13,12 @@ template <typename T>
 void
 mapped_buffer_add(MappedHandle<T> mut_handle, T* data)
 {
-    mapped_buffer_add(mut_handle, Buffer<T>{.data = data, .size = 1});
+    mapped_buffer_add(mut_handle, Span<T>{.data = data, .size = 1});
 }
 
 template <typename T>
 void
-mapped_buffer_add(MappedHandle<T> mut_handle, Buffer<T> data)
+mapped_buffer_add(MappedHandle<T> mut_handle, Span<T> data)
 {
     vulkan::Context* vk_ctx = vulkan::ctx_get();
     String8 buffer = str8((U8*)data.data, data.size * sizeof(T));
@@ -45,8 +45,8 @@ mapped_buffer_create(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx, Buffe
 {
     Assert(element_count > 0 && element_count <= U32(-1));
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<MappedHandleFrame<T>> handle_buffer =
-        buffer_alloc<MappedHandleFrame<T>>(arena, render::MAX_FRAMES_IN_FLIGHT);
+    Span<MappedHandleFrame<T>> handle_buffer =
+        span_alloc<MappedHandleFrame<T>>(arena, render::MAX_FRAMES_IN_FLIGHT);
 
     for (U32 frame_idx = 0; frame_idx < handle_buffer.size; ++frame_idx)
     {
@@ -57,7 +57,7 @@ mapped_buffer_create(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx, Buffe
         vma_info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 
         // Allocation only: mapped writes are queued after the frame becomes reusable.
-        BufferInfo buffer_info(Buffer<T>{.data = {}, .size = element_count}, buffer_type);
+        BufferInfo buffer_info(Span<T>{.data = {}, .size = element_count}, buffer_type);
         content->handle = vulkan::asset_manager_buffer_allocation_create(thread_ctx, &buffer_info, vma_info);
         render::AssetItem<vulkan::BufferHandle>* asset_item_buffer =
             vulkan::asset_manager_buffer_item_get(content->handle);
@@ -65,10 +65,10 @@ mapped_buffer_create(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx, Buffe
 
 #if BUILD_DEBUG
         String8 frame_debug_name = push_str8f(scratch.arena, "%.*s[%u]", str8_varg(debug_name), frame_idx);
-        vulkan::asset_manager_debug_name_set(buffer_handle->buffer_alloc.allocation, frame_debug_name);
+        vulkan::asset_manager_debug_name_set(buffer_handle->span_alloc.allocation, frame_debug_name);
 #endif
 
-        content->data = (T*)vulkan::asset_manager_allocation_cpu_pointer_get(buffer_handle->buffer_alloc.allocation);
+        content->data = (T*)vulkan::asset_manager_allocation_cpu_pointer_get(buffer_handle->span_alloc.allocation);
         AssertAlways(content->data);
     }
 
@@ -87,9 +87,9 @@ mapped_buffer_destroy(MappedHandle<T> mapped_handle)
     }
 }
 
-template <typename T>
+template <typename T, typename H>
 bool
-is_resource_loaded(render::Handle handle, render::AssetItem<T>** out_asset)
+is_resource_loaded(H handle, render::AssetItem<T>** out_asset)
 {
     if (out_asset)
     {
@@ -110,4 +110,10 @@ is_resource_loaded(render::Handle handle, render::AssetItem<T>** out_asset)
 
     return asset ? asset->is_loaded : false;
 }
+// Private typed asset lookup used by the loading templates.
+render::AssetItem<vulkan::BufferHandle>*
+_render_asset_item_get(render::Buffer handle, vulkan::BufferHandle*);
+render::AssetItem<vulkan::TextureHandle>*
+_render_asset_item_get(render::Image handle, vulkan::TextureHandle*);
+
 }

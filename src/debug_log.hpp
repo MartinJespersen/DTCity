@@ -124,7 +124,7 @@ struct DebugTable
     DebugArena* debug_arena_first;
     DebugArena* debug_arena_last;
     std::atomic<DebugArena*> debug_arena_pending;
-    Buffer<DebugArenaSnapshot> arena_snapshots; // Completed frame; storage belongs to frame_arena.
+    Span<DebugArenaSnapshot> arena_snapshots; // Completed frame; storage belongs to frame_arena.
 };
 
 #define Debug_Name_(file, line, label) S(file ":" Stringify(line) "|" label)
@@ -169,7 +169,7 @@ void
 debug_arena_set_source(Arena* arena, const char* source_file, U32 source_line);
 
 // Frame thread only. Copy the last completed frame into the supplied arena.
-Buffer<DebugArenaSnapshot>
+Span<DebugArenaSnapshot>
 debug_arena_snapshot(Arena* arena);
 
 void
@@ -177,7 +177,7 @@ debug_arena_window();
 
 #define Debug_Asset_Push_(asset_state, handle)                                                                                  \
     {                                                                                                                           \
-        auto debug_asset_handle__ = (handle);                                                                                   \
+        render::QueuedResource debug_asset_handle__ = (handle);                                                                                   \
         DebugEvent* event = debug_event_record(DebugEventType::Asset, Debug_Name("Asset Push " #asset_state), S(#asset_state)); \
         event->asset_event.state = DebugAssetType::asset_state;                                                                 \
         event->asset_event.handle_u64 = debug_asset_handle__.u64;                                                               \
@@ -233,7 +233,7 @@ _debug_arena_collect();
 g_internal void
 _debug_arena_publish(DebugArena* record);
 
-g_internal Buffer<DebugArenaSnapshot>
+g_internal Span<DebugArenaSnapshot>
 _debug_arena_aggregate(Arena* arena);
 
 #endif

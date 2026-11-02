@@ -18,9 +18,9 @@ namespace render
 
 static const U32 MAX_FRAMES_IN_FLIGHT = 2;
 ////////////////////////////////
-//~ mgj: Handle Types
+//~ mgj: Resource handles
 
-enum class HandleType : S32
+enum class QueuedResourceKind : S32
 {
     Undefined,
     Texture,
@@ -36,7 +36,7 @@ enum BufferType : U32
     BufferType_StorageBuffer = (1 << 4),
 };
 
-struct Handle
+struct Image
 {
     union
     {
@@ -47,40 +47,65 @@ struct Handle
         static_assert(sizeof(ptr) == 8, "ptr should be 8 bytes");
     };
     U64 gen_id;
-    HandleType type;
 
-    Handle() : ptr(nullptr), gen_id(0), type(HandleType::Undefined)
+    static Image
+    texture_handle_create() noexcept;
+};
+
+struct Buffer
+{
+    union
     {
-    }
+        void* ptr;
+        U64 u64;
+        U32 u32[2];
+        U16 u16[4];
+        static_assert(sizeof(ptr) == 8, "ptr should be 8 bytes");
+    };
+    U64 gen_id;
 
-    Handle(void* ptr, U64 gen_id, HandleType asset_type) : ptr(ptr), gen_id(gen_id), type(asset_type)
+    static Buffer
+    buffer_handle_create(BufferType buffer_type) noexcept;
+};
+
+// Internal transport for queues containing both resource kinds.
+struct QueuedResource
+{
+    union
     {
-    }
+        void* ptr;
+        U64 u64;
+        U32 u32[2];
+        U16 u16[4];
+        static_assert(sizeof(ptr) == 8, "ptr should be 8 bytes");
+    };
+    U64 gen_id;
+    QueuedResourceKind type;
 
-    static Handle
-    texture_handle_create();
-
-    static Handle
-    buffer_handle_create(BufferType buffer_type);
+    QueuedResource() noexcept;
+    QueuedResource(Image image) noexcept;
+    QueuedResource(Buffer buffer) noexcept;
+    explicit operator Image() const noexcept;
+    explicit operator Buffer() const noexcept;
 };
 
 struct MeshHandle
 {
-    Handle vertex_buffer_handle;
-    Handle index_buffer_handle;
+    Buffer vertex_buffer_handle;
+    Buffer index_buffer_handle;
 };
 
 template <typename T>
 struct MappedHandleFrame
 {
     T* data;
-    render::Handle handle;
+    render::Buffer handle;
 };
 
 template <typename T>
 struct MappedHandle
 {
-    Buffer<MappedHandleFrame<T>> buffer;
+    Span<MappedHandleFrame<T>> buffer;
 };
 
 template <typename T>
@@ -97,7 +122,7 @@ struct HandleNode
 {
     HandleNode* next;
     B32 work_on_gpu_done;
-    render::Handle handle;
+    render::QueuedResource handle;
 };
 
 struct HandleList
@@ -187,18 +212,18 @@ struct SamplerInfo
 
 struct BufferInfo
 {
-    Buffer<U8> buffer;
+    Span<U8> buffer;
     U64 type_size;
     U32 buffer_type;
     U32 elem_count;
 
-    BufferInfo(Buffer<U8> buffer, U64 type_size, U32 buffer_type, U32 elem_count)
+    BufferInfo(Span<U8> buffer, U64 type_size, U32 buffer_type, U32 elem_count)
         : buffer(buffer), type_size(type_size), buffer_type(buffer_type), elem_count(elem_count)
     {
     }
 
     template <typename T>
-    BufferInfo(Buffer<T> buffer, U32 buffer_type);
+    BufferInfo(Span<T> buffer, U32 buffer_type);
 
     template <typename T>
     BufferInfo(Arena* arena, T* buffer, U32 buffer_type);
@@ -209,9 +234,9 @@ struct BufferInfo
 
 struct ModelLodGeometry
 {
-    Handle vertex_buffer_handle;
+    Buffer vertex_buffer_handle;
     // Shared sphere/error header, followed by meshlets or ordinary indices for the selected backend.
-    Handle lod_buffer_handle;
+    Buffer lod_buffer_handle;
     U32 lod_count;
     U32 meshlet_count;    // Maximum meshlets in any LOD, used to size task dispatches.
     F32 lod_error_pixels; // Zero keeps full detail; otherwise maximum projected simplification error.
@@ -219,7 +244,7 @@ struct ModelLodGeometry
 
 struct AgentModelInfo
 {
-    render::Handle texture_h;
+    render::Image texture_h;
     glm::vec4 color;
     ModelLodGeometry lod_geometry;
 };
@@ -230,7 +255,6 @@ struct AssetItem
     AssetItem* next;
     AssetItem* prev;
 
-    HandleType type;
     U64 gen_id;
     B32 is_loaded;
     T item;
@@ -282,13 +306,13 @@ enum class TileMeshKind : U32
 
 struct TilePipelineData
 {
-    Handle vertex_buffer_render_handle;
-    Handle index_buffer_render_handle;
-    Handle road_segment_buffer_handle;
+    Buffer vertex_buffer_render_handle;
+    Buffer index_buffer_render_handle;
+    Buffer road_segment_buffer_handle;
     MappedHandle<shader::WayAgentCount> way_agent_count_buffer;
-    Handle texture_handle;
-    Handle overlay_texture_handle;
-    Handle colormap_handle;
+    Image texture_handle;
+    Image overlay_texture_handle;
+    Buffer colormap_handle;
 
     Vec2F32 overlay_translation;
     Vec2F32 overlay_scale;
@@ -323,17 +347,17 @@ struct TilePipelineDataList
 
 struct Blend3DPipelineData
 {
-    Handle vertex_buffer_handle;
-    Handle index_buffer_handle;
-    Handle texture_handle;
-    Handle colormap_handle;
+    Buffer vertex_buffer_handle;
+    Buffer index_buffer_handle;
+    Image texture_handle;
+    Image colormap_handle;
     MappedHandle<void> camera_handle;
 };
 
 struct TileMesh
 {
-    Buffer<TileVertex> vertices;
-    Buffer<U32> indices;
+    Span<TileVertex> vertices;
+    Span<U32> indices;
 };
 
 // A partition of the original tile: every triangle belongs to exactly one part.
@@ -353,8 +377,8 @@ struct PrimitiveVertex
 
 struct PrimitiveMesh
 {
-    Buffer<PrimitiveVertex> vertices;
-    Buffer<U16> indices;
+    Span<PrimitiveVertex> vertices;
+    Span<U16> indices;
 };
 
 struct Vertex3DBlend
@@ -383,7 +407,7 @@ struct Quad2F64
 struct BBoxDraw
 {
     Arena* arena;
-    Handle tex;
+    Image tex;
 };
 
 struct Line
@@ -401,7 +425,7 @@ struct LineVertex
 
 struct PrimitiveInstance
 {
-    Buffer<glm::vec3> locations;
+    Span<glm::vec3> locations;
     F32 scale_factor;
     MeshHandle mesh_handle;
 };
@@ -411,9 +435,9 @@ struct PrimitiveInstance
 // affine model-to-world transform per instance (translation, rotation, scale).
 struct AgentMeshInstanceBatch
 {
-    Buffer<Transform> transforms;
+    Span<Transform> transforms;
     AgentModelInfo agent_model_info;
-    Handle texture_handle;
+    Image texture_handle;
     B32 textured;
 };
 
@@ -463,13 +487,13 @@ thread_ctx_create();
 void
 thread_input_destroy(ThreadWorkerCmdCtx* thread_input);
 
-Handle
-handle_zero();
 bool
-is_handle_zero(Handle handle);
+is_handle_zero(Image handle);
+bool
+is_handle_zero(Buffer handle);
 void
-handle_list_push(ThreadWorkerCmdCtx* thread_ctx, render::Handle handle);
-Handle
+handle_list_push(ThreadWorkerCmdCtx* thread_ctx, render::QueuedResource handle);
+QueuedResource
 handle_list_first_handle(HandleList* list);
 
 //////////////////////////////////////////////////////////////////////////
@@ -493,24 +517,28 @@ U64
 latest_hovered_object_id_get();
 
 // ~mgj: Texture loading interface
-Handle
+Image
 texture_zero_handle_get();
-Handle
+Image
 texture_handle_create(SamplerInfo* sampler_info);
-Handle
+Image
 texture_load_async(SamplerInfo* sampler_info, String8 texture_path);
 
-Handle
+Image
 texture_load_sync(render::SamplerInfo* sampler_info, TextureUploadData* tex_data, void* cmd);
-Handle
-texture_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::SamplerInfo* sampler_info, Buffer<U8> tex_buf);
+Image
+texture_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::SamplerInfo* sampler_info, Span<U8> tex_buf);
 void
-handle_destroy(Handle handle);
+handle_destroy(Image handle);
 void
-handle_destroy_deferred(Handle handle);
+handle_destroy(Buffer handle);
+void
+handle_destroy_deferred(Image handle);
+void
+handle_destroy_deferred(Buffer handle);
 // Retain a buffer before its owner releases it. Release with handle_destroy_deferred().
 void
-buffer_retain(Handle handle);
+buffer_retain(Buffer handle);
 
 void
 handle_done_loading(render::HandleList handles);
@@ -520,10 +548,10 @@ blend_3d_draw(Blend3DPipelineData pipeline_input);
 
 void
 tile_pipeline_add(render::TilePipelineData* pipeline_input);
-Handle
+Buffer
 buffer_load_async(BufferInfo* buffer_info);
 
-Handle
+Buffer
 _buffer_load_immediate(render::BufferInfo* buffer_info, String8 debug_name);
 #if BUILD_DEBUG
 #define buffer_load_immediate(buffer_info, name) _buffer_load_immediate(buffer_info, name)
@@ -531,7 +559,7 @@ _buffer_load_immediate(render::BufferInfo* buffer_info, String8 debug_name);
 #define buffer_load_immediate(buffer_info, name) _buffer_load_immediate(buffer_info, S(""))
 #endif
 
-Handle
+Buffer
 _buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info, String8 debug_name);
 #if BUILD_DEBUG
 #define buffer_load_sync(thread_ctx, buffer_info, name) _buffer_load_sync(thread_ctx, buffer_info, name)
@@ -557,13 +585,15 @@ mapped_buffer_add(MappedHandle<T> mut_handle, T* data);
 
 template <typename T>
 void
-mapped_buffer_add(MappedHandle<T> mut_handle, Buffer<T> data);
+mapped_buffer_add(MappedHandle<T> mut_handle, Span<T> data);
 
-template <typename T>
+template <typename T, typename H>
 bool
-is_resource_loaded(Handle handle, AssetItem<T>** out_asset);
+is_resource_loaded(H handle, AssetItem<T>** out_asset);
 bool
-is_resource_loaded(Handle handle);
+is_resource_loaded(Image handle);
+bool
+is_resource_loaded(Buffer handle);
 
 // handle helpers
 
@@ -572,7 +602,7 @@ mesh_handles_create_and_upload(render::PrimitiveMesh& prim_mesh);
 ModelLodGeometry
 render_model_lod_upload(PrimitiveMesh& mesh);
 ModelLodGeometry
-render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, Arena* source_arena);
+render_model_lod_upload(Span<PrimitiveVertex> vertices, Span<U32> indices, Arena* source_arena);
 void
 render_model_lod_destroy(ModelLodGeometry mesh);
 } // namespace render

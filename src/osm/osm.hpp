@@ -66,7 +66,7 @@ struct WgsNodeList
 
 struct NodeParseResult
 {
-    Buffer<WgsNodeList> node_hashmap;
+    Span<WgsNodeList> node_hashmap;
     B32 error;
 };
 
@@ -79,7 +79,7 @@ struct Way
     NodeId* node_ids; // fixed array with node_count length and node ids as index
     U64 node_count;
 
-    Buffer<Tag> tags;
+    Span<Tag> tags;
 };
 
 struct WayNode
@@ -97,7 +97,7 @@ struct WayList
 
 struct WayParseResult
 {
-    Buffer<Way> ways;
+    Span<Way> ways;
     B32 error;
 };
 
@@ -136,7 +136,7 @@ struct Edge
 
 struct EdgeStructure
 {
-    Buffer<Edge> edges;
+    Span<Edge> edges;
     Map<EdgeId, Edge*> edge_map;
 };
 
@@ -174,13 +174,13 @@ struct Network
 {
     Allocator allocator;
 
-    Buffer<NodeList> node_hashmap; // key is the node id
+    Span<NodeList> node_hashmap; // key is the node id
     Map<NodeId, EcefLocation>* ecef_location_map;
     Map<NodeId, WgsLocation>* wgs_location_map;
 
-    Buffer<WayList> way_hashmap;                         // view into way buffers
-    Buffer<Way> ways_arr[enum_idx(WayType::Count)] = {}; // buffer storage
-    Buffer<NodeId> node_id_arr[enum_idx(WayType::Count)] = {};
+    Span<WayList> way_hashmap;                         // view into way buffers
+    Span<Way> ways_arr[enum_idx(WayType::Count)] = {}; // buffer storage
+    Span<NodeId> node_id_arr[enum_idx(WayType::Count)] = {};
     EdgeStructure edge_structure;
 
     Network(U64 node_hashmap_size, U64 way_hashmap_size) noexcept;
@@ -205,7 +205,7 @@ EcefLocation
 ecef_location_create(U64 id, Vec3F64 pos);
 
 TagResult
-tag_find(Arena* arena, Buffer<Tag> tags, String8 tag_to_find);
+tag_find(Arena* arena, Span<Tag> tags, String8 tag_to_find);
 WayNode*
 way_find(Network* network, WayId way_id);
 EcefLocation
@@ -225,7 +225,7 @@ _parse_osm_data(Network* network, String8 file_content);
 g_internal void
 _highway_edges_create(Network* network);
 g_internal WgsNode*
-_wgs_node_find(Buffer<WgsNodeList> node_hashmap, U64 node_id);
+_wgs_node_find(Span<WgsNodeList> node_hashmap, U64 node_id);
 g_internal B32
 _node_hashmap_insert(Network* network, U64 node_id, Way* way, Node** out);
 } // namespace osm

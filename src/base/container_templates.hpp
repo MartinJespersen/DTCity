@@ -96,21 +96,12 @@ Array<T>::operator[](U64 index) const noexcept
     return data[index];
 }
 
-// Buffers
+// Spans
 template <typename T>
-Buffer<T>
-buffer_alloc(Allocator* allocator, U64 count)
+Span<T>
+span_alloc(Arena* arena, U64 count)
 {
-    Buffer<T> buffer = {0};
-    buffer.data = PushArray(allocator->arena, T, count);
-    buffer.size = count;
-    return buffer;
-};
-template <typename T>
-Buffer<T>
-buffer_alloc(Arena* arena, U64 count)
-{
-    Buffer<T> buffer = {0};
+    Span<T> buffer = {0};
     buffer.data = PushArray(arena, T, count);
     buffer.size = count;
     return buffer;
@@ -118,55 +109,26 @@ buffer_alloc(Arena* arena, U64 count)
 
 template <typename T>
 void
-buffer_copy(Buffer<T> dst, Buffer<T> src, U64 element_count_to_copy)
-{
-    Assert(dst.size >= element_count_to_copy);
-    MemoryCopy(dst.data, src.data, element_count_to_copy * sizeof(T));
-}
-
-template <typename T>
-void
-buffer_copy(Buffer<T> dst, Buffer<T> src, U64 dst_offset, U64 src_offset, U64 size)
+span_copy(Span<T> dst, Span<T> src, U64 dst_offset, U64 src_offset, U64 size)
 {
     Assert(dst.size >= dst_offset + size);
     MemoryCopy(dst.data + dst_offset, src.data + src_offset, size * sizeof(T));
 }
 
 template <typename T>
-void
-BufferItemRemove(Buffer<T>* in_out_buffer, U32 index)
+Span<T>
+span_arena_copy(Arena* arena, Span<T> buffer)
 {
-    Assert(index < in_out_buffer->size);
-    U32 type_size = sizeof(T);
-    MemoryCopy(in_out_buffer->data + index, in_out_buffer->data + index + 1,
-               type_size * (in_out_buffer->size - index - 1));
-    in_out_buffer->size--;
-}
-
-template <typename T>
-Buffer<T>
-buffer_arena_copy(Arena* arena, Buffer<T> buffer)
-{
-    Buffer<T> new_buffer = buffer_alloc<T>(arena, buffer.size);
+    Span<T> new_buffer = span_alloc<T>(arena, buffer.size);
     MemoryCopy(new_buffer.data, buffer.data, buffer.size * sizeof(T));
     return new_buffer;
 }
 
 template <typename T>
-Buffer<T>
-buffer_concat(Arena* arena, Buffer<T> a, Buffer<T> b)
+Span<T>
+span_from_arr(Arena* arena, T* arr, U64 size)
 {
-    Buffer<T> result = buffer_alloc<T>(arena, a.size + b.size);
-    MemoryCopy(result.data, a.data, a.size * sizeof(T));
-    MemoryCopy(result.data + a.size, b.data, b.size * sizeof(T));
-    return result;
-}
-
-template <typename T>
-Buffer<T>
-buffer_from_arr(Arena* arena, T* arr, U64 size)
-{
-    Buffer<T> buffer = buffer_alloc<T>(arena, size);
+    Span<T> buffer = span_alloc<T>(arena, size);
     MemoryCopy(buffer.data, arr, size * sizeof(T));
     return buffer;
 }
@@ -223,7 +185,7 @@ chunk_item_create(Arena* arena, ChunkList<T>* list)
 
 template <typename T>
 void
-chunk_list_from_buffer_append(Arena* arena, ChunkList<T>* list, const Buffer<T>& buffer)
+chunk_list_from_span_append(Arena* arena, ChunkList<T>* list, const Span<T>& buffer)
 {
     Assert(list->capacity > 0);
 
@@ -276,10 +238,10 @@ chunk_list_get_next(Arena* arena, ChunkList<T>* list)
 }
 
 template <typename T>
-Buffer<T>
-buffer_from_chunk_list(Arena* arena, ChunkList<T>* list)
+Span<T>
+span_from_chunk_list(Arena* arena, ChunkList<T>* list)
 {
-    Buffer<T> buffer = buffer_alloc<T>(arena, list->total_count);
+    Span<T> buffer = span_alloc<T>(arena, list->total_count);
     U64 offset = 0;
     for (ChunkItem<T>* chunk = list->first; chunk; chunk = chunk->next)
     {
@@ -290,8 +252,8 @@ buffer_from_chunk_list(Arena* arena, ChunkList<T>* list)
 }
 
 template <typename T>
-Buffer<T>
-buffer_from_chunk_list_append(Buffer<T> buffer, U32 buffer_offset, ChunkList<T>* list)
+Span<T>
+span_from_chunk_list_append(Span<T> buffer, U32 buffer_offset, ChunkList<T>* list)
 {
     Assert(buffer_offset + list->total_count <= buffer.size);
     U64 offset = buffer_offset;

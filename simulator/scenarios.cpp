@@ -2,7 +2,7 @@
 #include "base/base_inc.hpp"
 #include "scenarios.hpp"
 
-static Buffer<SimulatorScenario>
+static Span<SimulatorScenario>
 simulator_scenarios_find(Arena* arena, String8 directory)
 {
     ScratchScope scratch = ScratchScope(&arena, 1);
@@ -29,7 +29,7 @@ simulator_scenarios_find(Arena* arena, String8 directory)
         }
     }
 
-    Buffer<SimulatorScenario> scenarios = buffer_alloc<SimulatorScenario>(arena, filenames.node_count);
+    Span<SimulatorScenario> scenarios = span_alloc<SimulatorScenario>(arena, filenames.node_count);
     U64 index = 0;
     for (String8Node* filename = filenames.first; filename; filename = filename->next)
     {
@@ -45,7 +45,7 @@ static String8
 simulator_scenario_path_find(Arena* arena, String8 directory, String8 name)
 {
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<SimulatorScenario> scenarios = simulator_scenarios_find(scratch.arena, directory);
+    Span<SimulatorScenario> scenarios = simulator_scenarios_find(scratch.arena, directory);
     String8 path = {};
     for (U64 index = 0; index < scenarios.size; ++index)
     {

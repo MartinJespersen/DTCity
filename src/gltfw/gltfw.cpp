@@ -111,10 +111,10 @@ gltfw_gltf_read(Arena* arena, String8 gltf_path, String8 root_node_name)
                 cgltf_accessor* accessor_indices = primitive->indices;
                 BufferNode* buffer_node = PushStruct(scratch.arena, BufferNode);
                 SLLQueuePush(buffer_node_list.first, buffer_node_list.last, buffer_node);
-                buffer_node->index_buffer = buffer_alloc<U32>(arena, accessor_indices->count);
-                buffer_node->vertex_buffer = buffer_alloc<gltfw_Vertex3D>(arena, expected_count);
-                Buffer<gltfw_Vertex3D>* vertex_buffer = &buffer_node->vertex_buffer;
-                Buffer<U32>* index_buffer = &buffer_node->index_buffer;
+                buffer_node->index_buffer = span_alloc<U32>(arena, accessor_indices->count);
+                buffer_node->vertex_buffer = span_alloc<gltfw_Vertex3D>(arena, expected_count);
+                Span<gltfw_Vertex3D>* vertex_buffer = &buffer_node->vertex_buffer;
+                Span<U32>* index_buffer = &buffer_node->index_buffer;
                 for (U32 indice_idx = 0; indice_idx < accessor_indices->count; indice_idx++)
                 {
                     U32 index = (U32)cgltf_accessor_read_index(accessor_indices, indice_idx);
@@ -152,8 +152,8 @@ gltfw_gltf_read(Arena* arena, String8 gltf_path, String8 root_node_name)
         total_index_buffer_count += buffer_node->index_buffer.size;
     }
 
-    Buffer<gltfw_Vertex3D> vertex_buffer = buffer_alloc<gltfw_Vertex3D>(arena, total_vertex_buffer_count);
-    Buffer<U32> index_buffer = buffer_alloc<U32>(arena, total_index_buffer_count);
+    Span<gltfw_Vertex3D> vertex_buffer = span_alloc<gltfw_Vertex3D>(arena, total_vertex_buffer_count);
+    Span<U32> index_buffer = span_alloc<U32>(arena, total_index_buffer_count);
 
     U32 cur_vertex_buffer_idx = 0;
     U32 cur_index_buffer_idx = 0;
@@ -163,8 +163,8 @@ gltfw_gltf_read(Arena* arena, String8 gltf_path, String8 root_node_name)
         {
             buffer_node->index_buffer.data[i] = buffer_node->index_buffer.data[i] + cur_vertex_buffer_idx;
         }
-        buffer_copy(vertex_buffer, buffer_node->vertex_buffer, cur_vertex_buffer_idx, 0, buffer_node->vertex_buffer.size);
-        buffer_copy(index_buffer, buffer_node->index_buffer, cur_index_buffer_idx, 0, buffer_node->index_buffer.size);
+        span_copy(vertex_buffer, buffer_node->vertex_buffer, cur_vertex_buffer_idx, 0, buffer_node->vertex_buffer.size);
+        span_copy(index_buffer, buffer_node->index_buffer, cur_index_buffer_idx, 0, buffer_node->index_buffer.size);
 
         cur_vertex_buffer_idx += buffer_node->vertex_buffer.size;
         cur_index_buffer_idx += buffer_node->index_buffer.size;
@@ -212,8 +212,8 @@ gltfw_primitive_create(Arena* arena, cgltf_data* data, cgltf_primitive* in_prim,
     }
 
     cgltf_accessor* accessor_indices = in_prim->indices;
-    primitive->indices = buffer_alloc<U32>(arena, accessor_indices->count);
-    primitive->vertices = buffer_alloc<gltfw_Vertex3D>(arena, expected_count);
+    primitive->indices = span_alloc<U32>(arena, accessor_indices->count);
+    primitive->vertices = span_alloc<gltfw_Vertex3D>(arena, expected_count);
     for (U32 indice_idx = 0; indice_idx < accessor_indices->count; indice_idx++)
     {
         U32 index = (U32)cgltf_accessor_read_index(accessor_indices, indice_idx);
@@ -279,10 +279,10 @@ gltfw_primitives_read(Arena* arena, cgltf_data* data)
     return prim_list;
 }
 
-g_internal Buffer<gltfw_Texture>
+g_internal Span<gltfw_Texture>
 gltfw_textures_read(Arena* arena, cgltf_data* data)
 {
-    Buffer<gltfw_Texture> textures = buffer_alloc<gltfw_Texture>(arena, data->textures_count + 1); // +1 to allow nil texture
+    Span<gltfw_Texture> textures = span_alloc<gltfw_Texture>(arena, data->textures_count + 1); // +1 to allow nil texture
     for (U32 tex_idx = 1; tex_idx < textures.size; ++tex_idx)
     {
         gltfw_Texture* tex = &textures.data[tex_idx];
@@ -340,14 +340,14 @@ gltfw_glb_read(Arena* arena, String8 glb_path)
     Assert(result == cgltf_result_success);
 
     gltfw_PrimitiveList prim_list = gltfw_primitives_read(arena, data);
-    Buffer<gltfw_Texture> tex_buffer = gltfw_textures_read(arena, data);
+    Span<gltfw_Texture> tex_buffer = gltfw_textures_read(arena, data);
 
     Assert(tex_buffer.size > 0);
     return gltfw_Result{prim_list, tex_buffer};
 }
 
 Rng3F32
-gltfw_model_bounds_calc(Buffer<gltfw_Vertex3D> vertices)
+gltfw_model_bounds_calc(Span<gltfw_Vertex3D> vertices)
 {
     Assert(vertices.size > 0);
     Vec3F32 low = vertices.data[0].pos;

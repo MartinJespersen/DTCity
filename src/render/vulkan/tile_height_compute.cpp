@@ -8,7 +8,7 @@ namespace vulkan
 {
 
 VkResult
-_tile_height_pipeline_create(VkDevice device, Buffer<const U32> spirv, TileHeightPipeline* pipeline)
+_tile_height_pipeline_create(VkDevice device, Span<const U32> spirv, TileHeightPipeline* pipeline)
 {
     VkShaderModuleCreateInfo module_info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     module_info.codeSize = spirv.size * sizeof(U32);

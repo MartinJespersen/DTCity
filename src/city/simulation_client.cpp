@@ -136,7 +136,7 @@ SimulationClient::_update(Arena* arena, StreamUpdate* out_stream_update)
     {
         simdjson::ondemand::parser parser;
         simdjson::error_code json_error = {};
-        Buffer<AgentUpdate> agent_update_buffer = {};
+        Span<AgentUpdate> agent_update_buffer = {};
         for (String8Node* msg_node = msg_list.first; msg_node; msg_node = msg_node->next)
         {
             String8 msg = msg_node->string;
@@ -199,7 +199,7 @@ SimulationClient::_update(Arena* arena, StreamUpdate* out_stream_update)
                     {
                         return SimulationError(SimulationErrorType::Json, json_error);
                     }
-                    Buffer<AgentUpdate> incoming = {};
+                    Span<AgentUpdate> incoming = {};
                     json_error = simulator_events_from_json(arena, array, &incoming);
                     if (json_error)
                     {

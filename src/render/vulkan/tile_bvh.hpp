@@ -26,8 +26,8 @@ struct TileBvhResource
 struct TileBvhUpload
 {
     TileBvhResource* resource;
-    Buffer<Rng3F32> bounds;
-    Buffer<render::TileBvhGpuEntry> entries;
+    Span<Rng3F32> bounds;
+    Span<render::TileBvhGpuEntry> entries;
 };
 
 // Private worker and registry helpers.

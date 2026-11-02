@@ -68,7 +68,7 @@ tile_load_destroy(TileLoadState* state)
 
 TileMeshBvhEntry
 tile_load_mesh_upload(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx,
-                      Buffer<const render::TileVertex> vertices, Buffer<const U32> indices, U64 mesh_revision)
+                      Span<const render::TileVertex> vertices, Span<const U32> indices, U64 mesh_revision)
 {
     // Staging copies are recorded before this scope ends. Reuse the worker's
     // existing arena lifetime rather than retaining CPU trees for every tile.
@@ -76,7 +76,7 @@ tile_load_mesh_upload(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx,
     defer(temp_end(temp));
     TileMeshBvhBuild build = tile_mesh_bvh_build(arena, vertices, indices);
     render::MeshHandle mesh = {};
-    render::Handle triangle_bvh_buffer = {};
+    render::Buffer triangle_bvh_buffer = {};
     if (build.nodes.size > 0)
     {
         render::BufferInfo vertex_info(vertices, render::BufferType_Vertex | render::BufferType_StorageBuffer);
@@ -382,7 +382,7 @@ _tile_load_deallocated_tiles_release(TileLoadState* state)
 }
 
 g_internal B32
-_tile_load_road_mesh_process(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> indices, void* user_data,
+_tile_load_road_mesh_process(Arena* arena, Span<render::TileVertex> vertices, Span<U32> indices, void* user_data,
                              render::TileMeshParts* out_mesh)
 {
     RoadBvh* bvh = (RoadBvh*)user_data;

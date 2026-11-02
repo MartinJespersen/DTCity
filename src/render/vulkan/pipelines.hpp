@@ -53,32 +53,32 @@ road_tile_rendering(render::MappedHandle<void> mapped_camera_handle, TilePipelin
 g_internal Pipeline
 primitive_pipeline_create(String8 shader_path);
 g_internal void
-primitive_rendering(Buffer<render::PrimitiveInstance> primitive_instances, render::MappedHandle<void> camera_handle);
+primitive_rendering(Span<render::PrimitiveInstance> primitive_instances, render::MappedHandle<void> camera_handle);
 
 g_internal Pipeline
 model_instance_pipeline_create(String8 shader_path);
 g_internal void
-model_instance_rendering(Buffer<ModelIndirectBatch> batches);
+model_instance_rendering(Span<ModelIndirectBatch> batches);
 
 // EXT mesh shaders: PrimitiveVertex storage, packed meshlets, per-instance transforms.
 g_internal void
-model_instance_mesh_rendering(Buffer<render::AgentMeshInstanceBatch> mesh_batches, render::MappedHandle<void> camera_handle);
+model_instance_mesh_rendering(Span<render::AgentMeshInstanceBatch> mesh_batches, render::MappedHandle<void> camera_handle);
 
 // Line rendering
 g_internal Pipeline
 line_pipeline_create(Context* vk_ctx, String8 shader_path);
 g_internal void
-lines_render(Buffer<render::LineVertex> line_vertices, render::MappedHandle<void> mapped_camera_handle);
+lines_render(Span<render::LineVertex> line_vertices, render::MappedHandle<void> mapped_camera_handle);
 
 // Record compute before entering dynamic rendering.
-g_internal Buffer<ModelIndirectBatch>
-_vulkan_model_compute_prepare(Buffer<render::AgentMeshInstanceBatch> mesh_batches,
+g_internal Span<ModelIndirectBatch>
+_vulkan_model_compute_prepare(Span<render::AgentMeshInstanceBatch> mesh_batches,
                               render::MappedHandle<void> camera_handle);
 
 // Common Vulkan setup for the two tile pipelines. Draw ranges exclude end.
 g_internal Pipeline
 _vulkan_tile_pipeline_create(Context* vk_ctx, String8 shader_path, const char* vert_file, const char* frag_file,
-                              Buffer<VkVertexInputAttributeDescription> attributes);
+                              Span<VkVertexInputAttributeDescription> attributes);
 g_internal void
 _vulkan_tile_render_begin(Context* vk_ctx, VkCommandBuffer cmd_buffer, Pipeline* pipeline,
                            render::MappedHandle<void> mapped_camera_handle);

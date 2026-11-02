@@ -23,7 +23,7 @@ struct Edge
     F64 index_bike_tf;
     F64 index_walk_ft;
     F64 index_walk_tf;
-    Buffer<Vec2F64> coords;
+    Span<Vec2F64> coords;
 };
 
 struct EdgeNode
@@ -94,7 +94,7 @@ osm_way_to_edges_map_create(Arena* arena, osm::Network* network, String8 file_pa
 // private fields
 g_internal async::AsyncTaskContinuation<NetaLoadTask>
 _neta_load_begin(async::ThreadInfo thread_info, async::AsyncTaskStatus<NetaLoadTask>* task);
-g_internal Result<Buffer<Edge>>
+g_internal Result<Span<Edge>>
 _edge_in_osm_area(Arena* arena, osm::Network* network, simdjson::ondemand::document& doc, Rng2F64 bbox_wgs84);
 
 g_internal void

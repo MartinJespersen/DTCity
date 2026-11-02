@@ -21,8 +21,8 @@ struct gltfw_Sampler
 
 struct CgltfResult
 {
-    Buffer<gltfw_Vertex3D> vertex_buffer;
-    Buffer<U32> index_buffer;
+    Span<gltfw_Vertex3D> vertex_buffer;
+    Span<U32> index_buffer;
     gltfw_Sampler sampler;
 };
 
@@ -36,15 +36,15 @@ struct CgltfNode
 struct BufferNode
 {
     BufferNode* next;
-    Buffer<gltfw_Vertex3D> vertex_buffer;
-    Buffer<U32> index_buffer;
+    Span<gltfw_Vertex3D> vertex_buffer;
+    Span<U32> index_buffer;
 };
 
 struct gltfw_Primitive
 {
     gltfw_Primitive* next;
-    Buffer<gltfw_Vertex3D> vertices;
-    Buffer<U32> indices;
+    Span<gltfw_Vertex3D> vertices;
+    Span<U32> indices;
     glm::vec4 color;
     U32 tex_idx;
 };
@@ -58,14 +58,14 @@ struct gltfw_PrimitiveList
 
 struct gltfw_Texture
 {
-    Buffer<U8> tex_buf;
+    Span<U8> tex_buf;
     gltfw_Sampler sampler;
 };
 
 struct gltfw_Result
 {
     gltfw_PrimitiveList primitives;
-    Buffer<gltfw_Texture> textures;
+    Span<gltfw_Texture> textures;
 };
 
 static CgltfNode*
@@ -76,4 +76,4 @@ gltfw_Result
 gltfw_glb_read(Arena* arena, String8 glb_path);
 
 Rng3F32
-gltfw_model_bounds_calc(Buffer<gltfw_Vertex3D> vertices);
+gltfw_model_bounds_calc(Span<gltfw_Vertex3D> vertices);

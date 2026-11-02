@@ -26,7 +26,7 @@ neta_load(async::ThreadPool* thread_pool, NetaCache cache, Rng2F64 bbox)
     return async::async_task_run(std::move(allocator), thread_pool, _neta_load_begin, std::move(input), "Neta load task");
 }
 
-static Result<Buffer<Edge>>
+static Result<Span<Edge>>
 _edge_in_osm_area(Arena* arena, osm::Network* network, simdjson::ondemand::document& doc, Rng2F64 bbox_wgs84)
 {
     prof_scope_marker;
@@ -71,7 +71,7 @@ _edge_in_osm_area(Arena* arena, osm::Network* network, simdjson::ondemand::docum
         {
             break;
         }
-        Buffer<Vec2F64> coords_buf = buffer_alloc<Vec2F64>(arena, size);
+        Span<Vec2F64> coords_buf = span_alloc<Vec2F64>(arena, size);
         U64 coord_idx = 0;
         for (auto point : geometry)
         {
@@ -107,8 +107,8 @@ _edge_in_osm_area(Arena* arena, osm::Network* network, simdjson::ondemand::docum
             break;
     }
 
-    Buffer<Edge> way_buffer = buffer_from_chunk_list<Edge>(arena, way_local_list);
-    Result<Buffer<Edge>> res = {.v = way_buffer, .err = err};
+    Span<Edge> way_buffer = span_from_chunk_list<Edge>(arena, way_local_list);
+    Result<Span<Edge>> res = {.v = way_buffer, .err = err};
     return res;
 }
 
@@ -118,17 +118,17 @@ osm_way_to_edges_map_create(Arena* arena, osm::Network* network, String8 file_pa
     prof_scope_marker;
     using namespace simdjson;
 
-    Buffer<U8> buffer = io::file_read(arena, file_path);
+    Span<U8> buffer = io::file_read(arena, file_path);
 
     simdjson::ondemand::parser parser;
     simdjson::ondemand::document doc;
     simdjson::padded_string json_padded((char*)buffer.data, buffer.size);
     simdjson::error_code simd_error = parser.iterate(json_padded).get(doc);
 
-    Buffer<Edge> edge_buf = {};
+    Span<Edge> edge_buf = {};
     if (simd_error == simdjson::error_code::SUCCESS)
     {
-        Result<Buffer<Edge>> res_edges = _edge_in_osm_area(arena, network, doc, bbox_wgs84);
+        Result<Span<Edge>> res_edges = _edge_in_osm_area(arena, network, doc, bbox_wgs84);
         if (!res_edges.err)
         {
             edge_buf = res_edges.v;

@@ -15,7 +15,7 @@ TEST_CASE("Tile raster overlay waits for attachment and GPU upload")
     CHECK_FALSE(cesium::_tile_render_data_overlay_apply(&tile, true));
 
     cesium::TileRasterOverlayAttachment attachment = {};
-    attachment.texture_handle = render::Handle((void*)1, 1, render::HandleType::Texture);
+    attachment.texture_handle = render::Image{(void*)1, 1);
     attachment.translation = {0.25, 0.125};
     attachment.scale = {0.5, 0.25};
     tile.raster_overlay_first = &attachment;
@@ -43,7 +43,7 @@ TEST_CASE("Tile raster overlay requires supported UVs on every batch")
     road_renderer = {};
     road_renderer.loaded[1] = true;
     cesium::TileRasterOverlayAttachment attachment = {};
-    attachment.texture_handle = render::Handle((void*)1, 1, render::HandleType::Texture);
+    attachment.texture_handle = render::Image{(void*)1, 1);
     cesium::TileDrawBatch batches[2] = {};
     batches[0].next = &batches[1];
     batches[0].render_data.pipeline_bits = render::TilePipelineBits::OverlayEnabled;
@@ -190,7 +190,7 @@ TEST_CASE("Displayed raster survives detachment until the replacement GPU upload
         new CesiumRasterOverlays::RasterOverlayTile(*activated);
     cesium::TileRasterOverlayAttachment attachment = {};
     attachment.raster_tile = old_raster.get();
-    attachment.texture_handle = render::Handle((void*)1, 1, render::HandleType::Texture);
+    attachment.texture_handle = render::Image{(void*)1, 1);
     attachment.scale = {0.5, 0.25};
     road_renderer.loaded[1] = true;
     cesium::TileDrawBatch batch = {};
@@ -219,7 +219,7 @@ TEST_CASE("Displayed raster survives detachment until the replacement GPU upload
     REQUIRE(cesium::_tile_render_data_overlay_apply(&data, true));
     CHECK(batch.render_data.overlay_texture_handle.u64 == 1);
     attachment.raster_tile = new_raster.get();
-    attachment.texture_handle = render::Handle((void*)2, 1, render::HandleType::Texture);
+    attachment.texture_handle = render::Image{(void*)2, 1);
     attachment.scale = {1.0, 1.0};
     data.raster_overlay_first = &attachment;
     REQUIRE(cesium::_tile_render_data_overlay_apply(&data, true));

@@ -169,10 +169,10 @@ TEST_CASE("Playback stops at the final timestamp and releases its event")
     Arena* arena = arena_alloc();
     defer(arena_release(arena));
     city::AgentUpdate final_event = {.time = 84925, .event_type = (S64)city::AgentEventType::Arrival};
-    Buffer<city::AgentUpdate> pending = {.data = &final_event, .size = 1};
+    Span<city::AgentUpdate> pending = {.data = &final_event, .size = 1};
     F64 playback = city::simulator_playback_advance(84924.99, 0.02, 84925);
     CHECK(playback == final_event.time);
-    Buffer<city::AgentUpdate> ready = city::simulator_events_ready(arena, pending, playback);
+    Span<city::AgentUpdate> ready = city::simulator_events_ready(arena, pending, playback);
     REQUIRE(ready.size == 1);
     CHECK(ready.data[0].event_type == (S64)city::AgentEventType::Arrival);
     CHECK(pending.size == 0);
@@ -212,7 +212,7 @@ TEST_CASE("Server updates reject missing fields and negative periods without rep
 TEST_CASE("Motion parsing preserves precision and owns IDs after the JSON is released")
 {
     ScratchScope scratch = ScratchScope(0, 0);
-    Buffer<city::AgentUpdate> events = {};
+    Span<city::AgentUpdate> events = {};
     {
         simdjson::padded_string json(std::string_view(R"([
             {"id":"22180_bicycle","time":22765.125,"event_type":1,
@@ -265,7 +265,7 @@ TEST_CASE("Motion parsing preserves precision and owns IDs after the JSON is rel
     }
 
     city::AgentSim simulation(8, 1);
-    Buffer<city::AgentUpdate> ready = city::simulator_events_ready(scratch.arena, events, 22765.125);
+    Span<city::AgentUpdate> ready = city::simulator_events_ready(scratch.arena, events, 22765.125);
     REQUIRE(ready.size == 2);
     city::AgentSlotUpdate slot = {};
     for (const city::AgentUpdate& event : ready)
@@ -319,7 +319,7 @@ TEST_CASE("Motion parsing rejects incomplete active events without replacing the
             error = doc.get_array().get(array);
             REQUIRE(error == simdjson::SUCCESS);
             city::AgentUpdate original = {.id = 99};
-            Buffer<city::AgentUpdate> events = {.data = &original, .size = 1};
+            Span<city::AgentUpdate> events = {.data = &original, .size = 1};
             error = city::simulator_events_from_json(scratch.arena, array, &events);
             CHECK(error != simdjson::SUCCESS);
             CHECK(events.data == &original);
@@ -383,7 +383,7 @@ TEST_CASE("Arrival node IDs are either a signed integer pair and reject missing 
     simdjson::ondemand::array array;
     error = doc.get_array().get(array);
     REQUIRE(error == simdjson::SUCCESS);
-    Buffer<city::AgentUpdate> events = {};
+    Span<city::AgentUpdate> events = {};
     error = city::simulator_events_from_json(scratch.arena, array, &events);
     REQUIRE((error == simdjson::SUCCESS) == valid);
     if (valid)
@@ -452,7 +452,7 @@ TEST_CASE("Stream way IDs accept signed integers and reject invalid fields")
     error = doc.get_array().get(array);
     REQUIRE(error == simdjson::SUCCESS);
     city::AgentUpdate original = {.id = 99};
-    Buffer<city::AgentUpdate> events = {.data = &original, .size = 1};
+    Span<city::AgentUpdate> events = {.data = &original, .size = 1};
     error = city::simulator_events_from_json(scratch.arena, array, &events);
     REQUIRE((error == simdjson::SUCCESS) == valid);
     if (valid)
