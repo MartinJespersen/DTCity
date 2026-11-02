@@ -389,10 +389,9 @@ class DTCityPrepareRendererResources : public Cesium3DTilesSelection::IPrepareRe
                         render::handle_list_push(thread_ctx, entry.mesh.index_buffer_handle);
                     }
                 }
-                render::Handle null_texture_handle = render::texture_zero_handle_get();
+                render::Image null_texture_handle = render::texture_zero_handle_get();
                 if (data->render_data.texture_handle.u64 != null_texture_handle.u64 ||
-                    data->render_data.texture_handle.gen_id != null_texture_handle.gen_id ||
-                    data->render_data.texture_handle.type != null_texture_handle.type)
+                    data->render_data.texture_handle.gen_id != null_texture_handle.gen_id)
                 {
                     render::handle_list_push(thread_ctx, data->render_data.texture_handle);
                 }
@@ -711,8 +710,8 @@ _tile_render_data_from_gltf(const CesiumGltf::Model& model, const glm::dmat4& ec
     struct PrimitiveNode
     {
         PrimitiveNode* next;
-        Buffer<render::TileVertex> vertices;
-        Buffer<U32> indices;
+        Span<render::TileVertex> vertices;
+        Span<U32> indices;
         U32 material_idx;
         B32 has_overlay_uv;
     };
@@ -819,8 +818,8 @@ _tile_render_data_from_gltf(const CesiumGltf::Model& model, const glm::dmat4& ec
             const CesiumGltf::Accessor* index_accessor =
                 CesiumGltf::Model::getSafe(&model.accessors, primitive.indices);
 
-            Buffer<render::TileVertex> vertices = buffer_alloc<render::TileVertex>(scratch.arena, pos_accessor->count);
-            Buffer<U32> indices = buffer_alloc<U32>(scratch.arena, index_accessor->count);
+            Span<render::TileVertex> vertices = span_alloc<render::TileVertex>(scratch.arena, pos_accessor->count);
+            Span<U32> indices = span_alloc<U32>(scratch.arena, index_accessor->count);
 
             // Copy vertices
 
@@ -924,10 +923,10 @@ _tile_render_data_from_gltf(const CesiumGltf::Model& model, const glm::dmat4& ec
         U32 vertex_offset = 0;
         U32 index_offset = 0;
 
-        Buffer<render::TileVertex> vertices = {};
-        Buffer<U32> indices = {};
-        vertices = buffer_alloc<render::TileVertex>(tile_render_data_list->arena, vertex_count);
-        indices = buffer_alloc<U32>(tile_render_data_list->arena, index_count);
+        Span<render::TileVertex> vertices = {};
+        Span<U32> indices = {};
+        vertices = span_alloc<render::TileVertex>(tile_render_data_list->arena, vertex_count);
+        indices = span_alloc<U32>(tile_render_data_list->arena, index_count);
         for (PrimitiveNode* prim_node = primitive_list.first; prim_node; prim_node = prim_node->next)
         {
             if (prim_node->material_idx == mat_idx)
@@ -1151,7 +1150,7 @@ tileset_renderer_create(TilesetRenderer* tileset, PoolHandle tileset_handle, asy
     _tileset_renderer_initialize(tileset, threads, origin_longitude, origin_latitude, origin_height);
     Cesium3DTilesSelection::TilesetExternals externals = _tileset_externals_create(tileset, tileset_handle);
     Cesium3DTilesSelection::TilesetOptions options = _tileset_options_create(cache_byte_size);
-    tileset->tilesets = buffer_alloc<Cesium3DTilesSelection::Tileset*>(tileset->allocator.arena, 1);
+    tileset->tilesets = span_alloc<Cesium3DTilesSelection::Tileset*>(tileset->allocator.arena, 1);
     bool is_map_tile = url.size == 0 && tileset_ion_asset_id == 0;
     options.rendererOptions = is_map_tile;
 
@@ -1224,10 +1223,9 @@ tileset_render_resources_release(TileRenderResources* list)
             render::handle_destroy_deferred(entry.mesh.index_buffer_handle);
             render::handle_destroy_deferred(entry.triangle_bvh_buffer);
         }
-        render::Handle null_texture_handle = render::texture_zero_handle_get();
+        render::Image null_texture_handle = render::texture_zero_handle_get();
         if (render_data->render_data.texture_handle.u64 != null_texture_handle.u64 ||
-            render_data->render_data.texture_handle.gen_id != null_texture_handle.gen_id ||
-            render_data->render_data.texture_handle.type != null_texture_handle.type)
+            render_data->render_data.texture_handle.gen_id != null_texture_handle.gen_id)
         {
             render::handle_destroy_deferred(render_data->render_data.texture_handle);
         }

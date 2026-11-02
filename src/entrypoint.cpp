@@ -2,10 +2,10 @@
 
 static Context* g_ctx;
 
-static Buffer<String8>
+static Span<String8>
 dt_dir_create(Arena* arena, String8 parent, dt_DataDirPair* dirs, U32 count)
 {
-    Buffer<String8> buffer = buffer_alloc<String8>(arena, count);
+    Span<String8> buffer = span_alloc<String8>(arena, count);
     for (U32 i = 0; i < count; i++)
     {
         String8 dir = str8_path_from_str8_list(arena, {parent, dirs[i].name});
@@ -233,7 +233,7 @@ dt_main_loop(void*)
                                                  .custom_geometry_enabled = true}};
 
     ctx->tile_load_state = city::tile_load_create(ctx->thread_pool, ArrayCount(cities_info_arr));
-    Buffer<city::City> city_buf = buffer_alloc<city::City>(ctx->arena, ArrayCount(cities_info_arr));
+    Span<city::City> city_buf = span_alloc<city::City>(ctx->arena, ArrayCount(cities_info_arr));
     for (U32 i = 0; i < city_buf.size; ++i)
     {
         const city::AreaConfig* city_config = &cities_info_arr[i];

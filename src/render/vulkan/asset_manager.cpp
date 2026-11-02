@@ -67,7 +67,7 @@ ktx2_check(U8* buf, U64 size)
 }
 
 g_internal void
-texture_ktx_cmd_record(VkCommandBuffer cmd, TextureHandle* tex, Buffer<U8> tex_buf)
+texture_ktx_cmd_record(VkCommandBuffer cmd, TextureHandle* tex, Span<U8> tex_buf)
 {
     ScratchScope scratch = ScratchScope(0, 0);
     AssetManager* asset_manager = asset_manager_get();
@@ -82,7 +82,7 @@ texture_ktx_cmd_record(VkCommandBuffer cmd, TextureHandle* tex, Buffer<U8> tex_b
         U32 base_height = ktx_texture->baseHeight;
         U32 base_depth = ktx_texture->baseDepth;
 
-        Buffer<U32> mip_level_offsets = buffer_alloc<U32>(scratch.arena, mip_levels);
+        Span<U32> mip_level_offsets = span_alloc<U32>(scratch.arena, mip_levels);
         for (U32 i = 0; i < ktx_texture->numLevels; ++i)
         {
             ktx_size_t offset;
@@ -287,7 +287,7 @@ texture_upload_with_blitting(VkCommandBuffer cmd, render::TextureUploadData* dat
 }
 
 g_internal B32
-texture_cmd_record_with_stb(VkCommandBuffer cmd, TextureHandle* tex, Buffer<U8> tex_buf)
+texture_cmd_record_with_stb(VkCommandBuffer cmd, TextureHandle* tex, Span<U8> tex_buf)
 {
     S32 width;
     S32 height;
@@ -312,7 +312,7 @@ texture_cmd_record_with_stb(VkCommandBuffer cmd, TextureHandle* tex, Buffer<U8> 
 }
 
 g_internal B32
-texture_gpu_upload_cmd_recording(VkCommandBuffer cmd, render::Handle tex_handle, Buffer<U8> tex_buf)
+texture_gpu_upload_cmd_recording(VkCommandBuffer cmd, render::Image tex_handle, Span<U8> tex_buf)
 {
     render::AssetItem<TextureHandle>* tex_asset = vulkan::asset_manager_texture_item_get(tex_handle);
     TextureHandle* tex = &tex_asset->item;
@@ -336,9 +336,9 @@ static void
 buffer_loading_thread(void* data, render::ThreadWorkerCmdCtx* thread_input)
 {
     Assert(thread_input->handles.count == 1);
-    render::Handle handle = render::handle_list_first_handle(&thread_input->handles);
+    render::Buffer handle = static_cast<render::Buffer>(render::handle_list_first_handle(&thread_input->handles));
     render::BufferInfo* buffer_info = (render::BufferInfo*)data;
-    Buffer<U8> buffer = buffer_info->buffer;
+    Span<U8> buffer = buffer_info->buffer;
     AssetManager* asset_manager = asset_manager_get();
 
     // ~mgj: copy to staging and record copy command
@@ -356,7 +356,7 @@ buffer_loading_thread(void* data, render::ThreadWorkerCmdCtx* thread_input)
             VkBufferCopy copy_region = {0};
             copy_region.size = buffer.size;
             vkCmdCopyBuffer((VkCommandBuffer)thread_input->cmd_buffer, staging_buffer_alloc.buffer,
-                            asset_buffer->buffer_alloc.buffer, 1, &copy_region);
+                            asset_buffer->span_alloc.buffer, 1, &copy_region);
 
             asset_buffer->staging_buffer = staging_buffer_alloc;
             asset_buffer->item_byte_size = buffer_info->type_size;
@@ -373,10 +373,10 @@ static void
 texture_loading_from_path_thread(void* data, render::ThreadWorkerCmdCtx* thread_input)
 {
     Assert(thread_input->handles.count == 1);
-    render::Handle handle = render::handle_list_first_handle(&thread_input->handles);
+    render::Image handle = static_cast<render::Image>(render::handle_list_first_handle(&thread_input->handles));
     ScratchScope scratch = ScratchScope(0, 0);
     render::TextureLoadingInfo* extra_info = (render::TextureLoadingInfo*)data;
-    Buffer<U8> tex_buf = io::file_read(scratch.arena, extra_info->tex_path);
+    Span<U8> tex_buf = io::file_read(scratch.arena, extra_info->tex_path);
     Assert(tex_buf.size > 0 && "Texture file not found");
     B32 err = texture_gpu_upload_cmd_recording((VkCommandBuffer)thread_input->cmd_buffer, handle, tex_buf);
     if (err)
@@ -444,7 +444,7 @@ descriptor_index_free(DescriptorIndexAllocator* alloc, U32 index)
 
 // ~mgj: Deferred Deletion Queue Implementation
 static void
-deletion_queue_push(render::Handle handle)
+deletion_queue_push(render::QueuedResource handle)
 {
     AssetManager* asset_manager = asset_manager_get();
     {
@@ -525,7 +525,7 @@ asset_manager_create(VkPhysicalDevice physical_device, VkDevice device, VkInstan
     asset_manager->arena = arena;
     asset_manager->total_size = total_size_in_bytes;
     asset_manager->threads = threads;
-    asset_manager->threaded_cmd_pools = buffer_alloc<AssetManagerCommandPool>(arena, threads->thread_handles.size);
+    asset_manager->threaded_cmd_pools = span_alloc<AssetManagerCommandPool>(arena, threads->thread_handles.size);
     asset_manager->descriptor_pool = desc_pool;
 
     // Store device references
@@ -580,11 +580,11 @@ _asset_manager_live_resources_destroy(AssetManager* asset_manager)
 {
     for (render::AssetItem<BufferHandle>* item = asset_manager->buffer_list.first; item != NULL; item = item->next)
     {
-        const char* buffer_name = _allocation_name_get(asset_manager->allocator, item->item.buffer_alloc.allocation);
+        const char* buffer_name = _allocation_name_get(asset_manager->allocator, item->item.span_alloc.allocation);
         const char* staging_name = _allocation_name_get(asset_manager->allocator, item->item.staging_buffer.allocation);
         DEBUG_LOG("Buffer Not Destroyed: gen_id=%llu, name=%s, staging=%s", (U64)item->gen_id, buffer_name,
                   staging_name);
-        buffer_destroy(&item->item.buffer_alloc);
+        buffer_destroy(&item->item.span_alloc);
         buffer_destroy(&item->item.staging_buffer);
     }
 
@@ -689,9 +689,9 @@ asset_manager_execute_cmds()
     }
 }
 
-template <typename T>
+template <typename T, typename H>
 static render::AssetItem<T>*
-asset_manager_item_get(render::Handle handle)
+asset_manager_item_get(H handle)
 {
     Assert(handle.u64 != 0);
     render::AssetItem<T>* asset_item = (render::AssetItem<T>*)handle.ptr;
@@ -707,17 +707,11 @@ asset_manager_item_get(render::Handle handle)
         return 0;
     }
 
-    if (asset_item->type != handle.type)
-    {
-        Debug_Asset_Push_WrongHandleType(handle);
-        return 0;
-    }
-
     return asset_item;
 }
 
 render::AssetItem<BufferHandle>*
-asset_manager_buffer_item_get(render::Handle handle)
+asset_manager_buffer_item_get(render::Buffer handle)
 {
     AssetManager* asset_manager = asset_manager_get();
     render::AssetItem<BufferHandle>* asset_item_buffer = {};
@@ -729,7 +723,7 @@ asset_manager_buffer_item_get(render::Handle handle)
 }
 
 static render::AssetItem<TextureHandle>*
-asset_manager_texture_item_get(render::Handle handle)
+asset_manager_texture_item_get(render::Image handle)
 {
     AssetManager* asset_manager = asset_manager_get();
     render::AssetItem<TextureHandle>* asset_item_texture = {};
@@ -742,10 +736,9 @@ asset_manager_texture_item_get(render::Handle handle)
 
 // ~mgj: Callers must hold their per-type mutex. Arena pushes are additionally protected by
 // arena_mutex to prevent races across different asset types on the shared arena.
-template <typename T>
-static render::Handle
-asset_manager_item_create(render::AssetItemList<T>* list, render::AssetItemList<T>* free_list,
-                          render::HandleType handle_type)
+template <typename H, typename T>
+static H
+asset_manager_item_create(render::AssetItemList<T>* list, render::AssetItemList<T>* free_list)
 {
     AssetManager* asset_manager = asset_manager_get();
     Arena* arena = asset_manager->arena;
@@ -766,27 +759,26 @@ asset_manager_item_create(render::AssetItemList<T>* list, render::AssetItemList<
         }
     }
     Assert(asset_item);
-    asset_item->type = handle_type;
 
     DLLPushBack(list->first, list->last, asset_item);
     list->count++;
 
     Assert(asset_item);
-    render::Handle handle = render::Handle(asset_item, asset_item->gen_id, handle_type);
+    H handle = {asset_item, asset_item->gen_id};
     Debug_Asset_Push_Created(handle);
     return handle;
 }
 
-render::Handle
+render::Buffer
 asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info,
                                        VmaAllocationCreateInfo vma_info)
 {
-    render::Handle handle = _asset_manager_buffer_create(buffer_info, vma_info, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    render::Buffer handle = _asset_manager_buffer_create(buffer_info, vma_info, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     render::handle_list_push(thread_ctx, handle);
     return handle;
 }
 
-g_internal render::Handle
+g_internal render::Buffer
 asset_manager_buffer_immediate_create(render::BufferInfo* buffer_info, String8 debug_name)
 {
     AssetManager* asset_manager = asset_manager_get();
@@ -794,26 +786,26 @@ asset_manager_buffer_immediate_create(render::BufferInfo* buffer_info, String8 d
     vma_info.usage = VMA_MEMORY_USAGE_AUTO;
     vma_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
 
-    render::Handle handle = _asset_manager_buffer_create(buffer_info, vma_info, 0);
+    render::Buffer handle = _asset_manager_buffer_create(buffer_info, vma_info, 0);
     render::AssetItem<vulkan::BufferHandle>* asset_item = vulkan::asset_manager_buffer_item_get(handle);
     AssertAlways(asset_item);
     VK_CHECK_RESULT(vmaCopyMemoryToAllocation(asset_manager->allocator, buffer_info->buffer.data,
-                                              asset_item->item.buffer_alloc.allocation, 0, buffer_info->buffer.size));
+                                              asset_item->item.span_alloc.allocation, 0, buffer_info->buffer.size));
     asset_item->is_loaded = 1;
 
 #if BUILD_DEBUG
-    vulkan::asset_manager_debug_name_set(asset_item->item.buffer_alloc.allocation, debug_name);
+    vulkan::asset_manager_debug_name_set(asset_item->item.span_alloc.allocation, debug_name);
 #endif
 
     return handle;
 }
 
-static render::Handle
+static render::Buffer
 _asset_manager_buffer_create(render::BufferInfo* buffer_info, VmaAllocationCreateInfo vma_info,
                              VkBufferUsageFlags additional_usage_flags)
 {
     AssetManager* asset_manager = asset_manager_get();
-    render::Handle handle = render::Handle::buffer_handle_create((render::BufferType)buffer_info->buffer_type);
+    render::Buffer handle = render::Buffer::buffer_handle_create((render::BufferType)buffer_info->buffer_type);
 
     VkBufferUsageFlags usage_flags = {};
     U32 buffer_type = buffer_info->buffer_type;
@@ -827,17 +819,17 @@ _asset_manager_buffer_create(render::BufferInfo* buffer_info, VmaAllocationCreat
         usage_flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     Assert(usage_flags != 0);
     usage_flags |= additional_usage_flags;
-    vulkan::BufferAllocation buffer_alloc =
+    vulkan::BufferAllocation span_alloc =
         _buffer_allocation_create(buffer_info->buffer.size, usage_flags, &vma_info, nullptr);
 
     render::AssetItem<vulkan::BufferHandle>* asset_item = vulkan::asset_manager_buffer_item_get(handle);
     vulkan::BufferHandle* asset_buffer = (vulkan::BufferHandle*)&asset_item->item;
-    asset_buffer->buffer_alloc = buffer_alloc;
+    asset_buffer->span_alloc = span_alloc;
     asset_buffer->item_byte_size = buffer_info->type_size;
     asset_buffer->elem_count = buffer_info->elem_count;
 
     VkMemoryPropertyFlags mem_prop_flags;
-    vmaGetAllocationMemoryProperties(asset_manager->allocator, buffer_alloc.allocation, &mem_prop_flags);
+    vmaGetAllocationMemoryProperties(asset_manager->allocator, span_alloc.allocation, &mem_prop_flags);
     asset_buffer->mem_prop_flags = mem_prop_flags;
 
     return handle;
@@ -1102,15 +1094,15 @@ asset_manager_item_free(render::AssetItem<T>* item, render::AssetItemList<T>* li
 }
 
 static void
-asset_manager_buffer_free(render::Handle handle)
+asset_manager_buffer_free(render::Buffer handle)
 {
     AssetManager* asset_manager = asset_manager_get();
-    render::AssetItem<BufferHandle>* item = asset_manager_buffer_item_get(handle);
+    render::AssetItem<BufferHandle>* item = asset_manager_buffer_item_get(static_cast<render::Buffer>(handle));
     if (item)
     {
         os_mutex_scope_w(asset_manager->buffer_mutex)
         {
-            buffer_destroy(&item->item.buffer_alloc);
+            buffer_destroy(&item->item.span_alloc);
             buffer_destroy(&item->item.staging_buffer);
             asset_manager_item_free(item, &asset_manager->buffer_list, &asset_manager->buffer_free_list);
         }
@@ -1118,11 +1110,11 @@ asset_manager_buffer_free(render::Handle handle)
 }
 
 static void
-asset_manager_texture_free(render::Handle handle)
+asset_manager_texture_free(render::Image handle)
 {
     vulkan::Context* vk_ctx = ctx_get();
     AssetManager* asset_manager = vk_ctx->asset_manager;
-    render::AssetItem<TextureHandle>* item = asset_manager_texture_item_get(handle);
+    render::AssetItem<TextureHandle>* item = asset_manager_texture_item_get(static_cast<render::Image>(handle));
     render::AssetItem<TextureHandle>* null_tex = asset_manager_texture_item_get(vk_ctx->null_texture_handle);
     if (item)
     {
@@ -1140,21 +1132,21 @@ asset_manager_texture_free(render::Handle handle)
 }
 
 static void
-asset_manager_handle_free(render::Handle handle)
+asset_manager_handle_free(render::QueuedResource handle)
 {
-    if (render::is_handle_zero(handle))
+    if (handle.ptr == 0)
         return;
 
     switch (handle.type)
     {
-        case render::HandleType::Buffer:
+        case render::QueuedResourceKind::Buffer:
         {
-            asset_manager_buffer_free(handle);
+            asset_manager_buffer_free(static_cast<render::Buffer>(handle));
         }
         break;
-        case render::HandleType::Texture:
+        case render::QueuedResourceKind::Texture:
         {
-            asset_manager_texture_free(handle);
+            asset_manager_texture_free(static_cast<render::Image>(handle));
         }
         break;
         default: InvalidPath; break;
@@ -1257,23 +1249,23 @@ _buffer_allocation_create(VkDeviceSize size, VkBufferUsageFlags buffer_usage, Vm
     return buffer;
 }
 
-static render::Handle
-buffer_alloc_create_or_resize(U32 total_buffer_byte_count, render::Handle handle, VkBufferUsageFlags usage)
+static render::Buffer
+buffer_alloc_create_or_resize(U32 total_buffer_byte_count, render::Buffer handle, VkBufferUsageFlags usage)
 {
     // buffer alloc get
     render::BufferType buffer_type = buffer_type_from_usage_flags(usage);
-    render::Handle final_handle = handle;
+    render::Buffer final_handle = handle;
     if (render::is_handle_zero(final_handle))
     {
-        final_handle = render::Handle::buffer_handle_create(buffer_type);
+        final_handle = render::Buffer::buffer_handle_create(buffer_type);
     }
     render::AssetItem<BufferHandle>* asset_item_buffer = asset_manager_buffer_item_get(final_handle);
     Assert(asset_item_buffer);
 
-    if (total_buffer_byte_count > asset_item_buffer->item.buffer_alloc.size)
+    if (total_buffer_byte_count > asset_item_buffer->item.span_alloc.size)
     {
         render::handle_destroy_deferred(final_handle);
-        final_handle = render::Handle::buffer_handle_create(buffer_type);
+        final_handle = render::Buffer::buffer_handle_create(buffer_type);
         asset_item_buffer = asset_manager_buffer_item_get(final_handle);
         Assert(asset_item_buffer);
 
@@ -1282,7 +1274,7 @@ buffer_alloc_create_or_resize(U32 total_buffer_byte_count, render::Handle handle
         vma_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         vma_info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 
-        asset_item_buffer->item.buffer_alloc =
+        asset_item_buffer->item.span_alloc =
             _buffer_allocation_create(total_buffer_byte_count, usage, &vma_info, nullptr);
         asset_item_buffer->item.item_byte_size = 1;
         asset_item_buffer->item.elem_count = total_buffer_byte_count;
@@ -1300,14 +1292,14 @@ buffer_readback_create(VkDeviceSize size, VkBufferUsageFlags buffer_usage, Buffe
     VmaAllocationInfo alloc_info = {};
     BufferAllocation allocation = _buffer_allocation_create(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | buffer_usage,
                                                             &alloc_create_info, &alloc_info);
-    out_buffer_readback->buffer_alloc = allocation;
+    out_buffer_readback->span_alloc = allocation;
     out_buffer_readback->mapped_ptr = alloc_info.pMappedData;
 }
 
 static void
 buffer_readback_destroy(BufferReadback* out_buffer_readback)
 {
-    buffer_destroy(&out_buffer_readback->buffer_alloc);
+    buffer_destroy(&out_buffer_readback->span_alloc);
     out_buffer_readback->mapped_ptr = 0;
 }
 
@@ -1381,11 +1373,12 @@ asset_manager_debug_name_set(void* allocation, String8 name)
     }
 }
 
+template <typename H>
 g_internal bool
-asset_manager_handles_loaded_check(std::initializer_list<render::Handle> handles)
+asset_manager_handles_loaded_check(std::initializer_list<H> handles)
 {
     bool are_all_handles_loaded = true;
-    for (render::Handle handle : handles)
+    for (H handle : handles)
     {
         bool loaded = render::is_resource_loaded(handle);
         if (loaded == false)

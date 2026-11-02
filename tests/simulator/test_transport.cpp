@@ -201,7 +201,7 @@ TEST_CASE("Event transport retains all types with optional IDs and server joined
         REQUIRE(parser.iterate(json).get(doc) == simdjson::SUCCESS);
         simdjson::ondemand::array array;
         REQUIRE(doc["stream"].get_array().get(array) == simdjson::SUCCESS);
-        Buffer<simulation::SimulationEvent> events = {};
+        Span<simulation::SimulationEvent> events = {};
         REQUIRE(simulation::simulation_stream_events_from_json(arena, array, &events) == simdjson::SUCCESS);
         REQUIRE(events.size == (history ? 5 : 3));
         auto& custom = events[history ? 2 : 0];
@@ -237,7 +237,7 @@ TEST_CASE("Event transport rejects malformed optional values without replacing o
         REQUIRE(parser.iterate(json).get(doc) == simdjson::SUCCESS);
         simdjson::ondemand::array array;
         REQUIRE(doc.get_array().get(array) == simdjson::SUCCESS);
-        Buffer<simulation::SimulationEvent> events = {};
+        Span<simulation::SimulationEvent> events = {};
         String8 error = {};
         CHECK(simulation::simulation_stream_events_from_json(arena, array, &events, &error) != simdjson::SUCCESS);
         CHECK(events.size == 0);
@@ -256,7 +256,7 @@ TEST_CASE("Event transport retains unresolved link IDs for contextual replay err
     REQUIRE(parser.iterate(json).get(doc) == simdjson::SUCCESS);
     simdjson::ondemand::array array;
     REQUIRE(doc.get_array().get(array) == simdjson::SUCCESS);
-    Buffer<simulation::SimulationEvent> events = {};
+    Span<simulation::SimulationEvent> events = {};
     REQUIRE(simulation::simulation_stream_events_from_json(memory.arena, array, &events) == simdjson::SUCCESS);
     REQUIRE(events.size == 1);
     CHECK(events[0].has_link_id);

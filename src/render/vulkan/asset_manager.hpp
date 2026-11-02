@@ -19,7 +19,7 @@ struct BufferAllocation
 
 struct BufferReadback
 {
-    BufferAllocation buffer_alloc;
+    BufferAllocation span_alloc;
     void* mapped_ptr;
 };
 
@@ -63,7 +63,7 @@ struct BufferHandle
 {
     std::atomic<U32> reference_count;
     render::BufferType type;
-    BufferAllocation buffer_alloc;
+    BufferAllocation span_alloc;
     VkMemoryPropertyFlags mem_prop_flags;
     BufferAllocation staging_buffer;
     U32 item_byte_size;
@@ -145,7 +145,7 @@ struct PendingDeletion
 {
     PendingDeletion* next;
     PendingDeletion* prev;
-    render::Handle handle;
+    render::QueuedResource handle;
 };
 
 struct DeletionQueue
@@ -173,7 +173,7 @@ struct AssetManager
     render::AssetItemList<BufferHandle> buffer_free_list;
 
     // ~mgj: Threading Buffer Commands
-    Buffer<AssetManagerCommandPool> threaded_cmd_pools;
+    Span<AssetManagerCommandPool> threaded_cmd_pools;
     VkCommandPool main_thread_cmd_pool;
     U64 total_size;
     AssetManagerCmdQueue* cmd_queue;
@@ -229,8 +229,8 @@ static BufferAllocation
 _staging_buffer_create(VkDeviceSize size);
 static BufferAllocation
 _staging_buffer_mapped_create(VkDeviceSize size);
-static render::Handle
-buffer_alloc_create_or_resize(U32 total_buffer_byte_count, render::Handle handle, VkBufferUsageFlags usage);
+static render::Buffer
+buffer_alloc_create_or_resize(U32 total_buffer_byte_count, render::Buffer handle, VkBufferUsageFlags usage);
 static void
 buffer_readback_create(VkDeviceSize size, VkBufferUsageFlags buffer_usage, BufferReadback* out_buffer_readback);
 static void
@@ -258,7 +258,7 @@ descriptor_index_free(DescriptorIndexAllocator* alloc, U32 index);
 
 //~mgj: Deferred Deletion Queue
 static void
-deletion_queue_push(render::Handle handle);
+deletion_queue_push(render::QueuedResource handle);
 static void
 deletion_queue_empty(DeletionQueue* queue);
 g_internal void
@@ -269,21 +269,22 @@ deletion_queue_empty_all();
 //~mgj: Asset Item Management
 
 render::AssetItem<BufferHandle>*
-asset_manager_buffer_item_get(render::Handle handle);
+asset_manager_buffer_item_get(render::Buffer handle);
 static render::AssetItem<TextureHandle>*
-asset_manager_texture_item_get(render::Handle handle);
+asset_manager_texture_item_get(render::Image handle);
 
-template <typename T>
-static render::Handle
-asset_manager_item_create(render::AssetItemList<T>* list, render::AssetItemList<T>* free_list, render::HandleType handle_type);
-template <typename T>
+template <typename H, typename T>
+static H
+asset_manager_item_create(render::AssetItemList<T>* list, render::AssetItemList<T>* free_list);
+template <typename T, typename H>
 static render::AssetItem<T>*
-asset_manager_item_get(render::Handle handle);
+asset_manager_item_get(H handle);
 
 static void
-asset_manager_handle_free(render::Handle handle);
+asset_manager_handle_free(render::QueuedResource handle);
+template <typename H>
 g_internal bool
-asset_manager_handles_loaded_check(std::initializer_list<render::Handle> handles);
+asset_manager_handles_loaded_check(std::initializer_list<H> handles);
 g_internal ImageAllocationResource
 texture_upload_with_blitting(VkCommandBuffer cmd, render::TextureUploadData* data);
 //~mgj: Command Management
@@ -319,12 +320,12 @@ asset_manager_cmd_list_item_remove(AssetManagerCmdList* cmd_list, CmdQueueItem* 
 //~mgj: Asset Free Functions
 
 static void
-asset_manager_buffer_free(render::Handle handle);
+asset_manager_buffer_free(render::Buffer handle);
 static void
-asset_manager_texture_free(render::Handle handle);
-render::Handle
+asset_manager_texture_free(render::Image handle);
+render::Buffer
 asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info, VmaAllocationCreateInfo vma_info);
-g_internal render::Handle
+g_internal render::Buffer
 asset_manager_buffer_immediate_create(render::BufferInfo* buffer_info, String8 debug_name);
 g_internal vulkan::BufferAllocation
 asset_manager_buffer_from_staging(VkCommandBuffer cmd_buffer, render::BufferInfo* buffer_info, VkBuffer dest_buffer);
@@ -335,11 +336,11 @@ asset_cmd_queue_item_enqueue(U32 thread_id, render::ThreadWorkerCmdCtx* thread_i
 static void
 texture_destroy(TextureHandle* texture);
 g_internal void
-texture_ktx_cmd_record(VkCommandBuffer cmd, TextureHandle* tex, ::Buffer<U8> tex_buf);
+texture_ktx_cmd_record(VkCommandBuffer cmd, TextureHandle* tex, Span<U8> tex_buf);
 g_internal B32
-texture_cmd_record_with_stb(VkCommandBuffer cmd, TextureHandle* tex, ::Buffer<U8> tex_buf);
+texture_cmd_record_with_stb(VkCommandBuffer cmd, TextureHandle* tex, Span<U8> tex_buf);
 g_internal B32
-texture_gpu_upload_cmd_recording(VkCommandBuffer cmd, render::Handle tex_handle, ::Buffer<U8> tex_buf);
+texture_gpu_upload_cmd_recording(VkCommandBuffer cmd, render::Image tex_handle, Span<U8> tex_buf);
 
 //~mgj: Loading Thread Functions
 static void
@@ -355,7 +356,7 @@ thread_main(async::ThreadInfo thread_info, async::WorkerData input);
 void
 asset_manager_debug_name_set(void* allocation, String8 name);
 
-static render::Handle
+static render::Buffer
 _asset_manager_buffer_create(render::BufferInfo* buffer_info, VmaAllocationCreateInfo vma_info, VkBufferUsageFlags additional_usage_flags);
 } // namespace vulkan
 

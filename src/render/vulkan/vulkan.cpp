@@ -290,9 +290,9 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
             debug_label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
 
             draw::DrawFrame* draw_frame = draw::draw_frame_get();
-            Buffer<render::AgentMeshInstanceBatch> mesh_batches =
-                buffer_from_chunk_list(vk_ctx->render_frame_arena, draw_frame->mesh_instance_batches);
-            Buffer<ModelIndirectBatch> indirect_batches = _vulkan_model_compute_prepare(mesh_batches, camera_handle_void);
+            Span<render::AgentMeshInstanceBatch> mesh_batches =
+                span_from_chunk_list(vk_ctx->render_frame_arena, draw_frame->mesh_instance_batches);
+            Span<ModelIndirectBatch> indirect_batches = _vulkan_model_compute_prepare(mesh_batches, camera_handle_void);
 
             // ~mgj: Render pass
             vkCmdBeginRendering(current_cmd_buf, &rendering_info);
@@ -316,10 +316,10 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
 
             blend_3d_rendering();
 
-            Buffer<render::PrimitiveInstance> primitive_instances = {};
+            Span<render::PrimitiveInstance> primitive_instances = {};
             if (draw_frame->primitive_instance_list.count > 0)
             {
-                primitive_instances = buffer_alloc<render::PrimitiveInstance>(
+                primitive_instances = span_alloc<render::PrimitiveInstance>(
                     vk_ctx->render_frame_arena, draw_frame->primitive_instance_list.count);
                 U64 primitive_instance_idx = 0;
                 for (draw::PrimitiveInstanceNode* node = draw_frame->primitive_instance_list.first; node;
@@ -327,7 +327,7 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
                 {
                     render::PrimitiveInstance* primitive_instance = &primitive_instances.data[primitive_instance_idx++];
                     primitive_instance->locations =
-                        buffer_from_chunk_list(vk_ctx->render_frame_arena, node->location_chunk_list);
+                        span_from_chunk_list(vk_ctx->render_frame_arena, node->location_chunk_list);
                     primitive_instance->scale_factor = node->scale_factor;
                     primitive_instance->mesh_handle = node->mesh_handle;
                 }
@@ -347,8 +347,8 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
 
             if (draw_frame->line_vertex_chunk_list->total_count > 0)
             {
-                Buffer<render::LineVertex> line_vertices =
-                    buffer_from_chunk_list(vk_ctx->render_frame_arena, draw_frame->line_vertex_chunk_list);
+                Span<render::LineVertex> line_vertices =
+                    span_from_chunk_list(vk_ctx->render_frame_arena, draw_frame->line_vertex_chunk_list);
                 lines_render(line_vertices, camera_handle_void);
             }
 
@@ -423,7 +423,7 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
                     .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
                     .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                     .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .buffer = swapchain_resource->object_id_buffer_readback[current_frame].buffer_alloc.buffer,
+                    .buffer = swapchain_resource->object_id_buffer_readback[current_frame].span_alloc.buffer,
                     .offset = 0,
                     .size = VK_WHOLE_SIZE};
                 VkDependencyInfo readback_dep_info = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -438,7 +438,7 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
                     .imageExtent = {1, 1, 1},
                 }};
                 vkCmdCopyImageToBuffer(current_cmd_buf, object_id_resolve_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                       swapchain_resource->object_id_buffer_readback[current_frame].buffer_alloc.buffer,
+                                       swapchain_resource->object_id_buffer_readback[current_frame].span_alloc.buffer,
                                        ArrayCount(buffer_image_copy), buffer_image_copy);
 
                 Assert(vk_ctx->object_id_format == VK_FORMAT_R32G32_UINT);
@@ -474,16 +474,16 @@ mapped_buffers_update()
             vulkan::asset_manager_buffer_item_get(frame_handle->handle);
         vulkan::BufferHandle* mapped_buffer = &mapped_buffer_handle->item;
 
-        Assert(m_handle_transfer->v.source.size <= mapped_buffer->buffer_alloc.size);
+        Assert(m_handle_transfer->v.source.size <= mapped_buffer->span_alloc.size);
         MemoryCopy(frame_handle->data, m_handle_transfer->v.source.str, m_handle_transfer->v.source.size);
 
         vulkan::AssetManager* asset_manager = vulkan::asset_manager_get();
-        U32 mapped_buffer_size = mapped_buffer->buffer_alloc.size;
+        U32 mapped_buffer_size = mapped_buffer->span_alloc.size;
 
         AssertAlways(mapped_buffer->mem_prop_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
         if ((mapped_buffer->mem_prop_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
         {
-            VK_CHECK_RESULT(vmaFlushAllocation(asset_manager->allocator, mapped_buffer->buffer_alloc.allocation, 0,
+            VK_CHECK_RESULT(vmaFlushAllocation(asset_manager->allocator, mapped_buffer->span_alloc.allocation, 0,
                                                mapped_buffer_size));
         }
     }

@@ -125,8 +125,8 @@ bool Network::load(String8 body, std::string& error, std::string_view expected_s
     }
 
     // Compact projections are shared by all consumers for the network lifetime.
-    this->geometry_positions = buffer_alloc<glm::dvec3>(this->allocator.arena, this->nodes.size());
-    this->geometry_links = buffer_alloc<NetworkLinkView>(this->allocator.arena, this->links.size());
+    this->geometry_positions = span_alloc<glm::dvec3>(this->allocator.arena, this->nodes.size());
+    this->geometry_links = span_alloc<NetworkLinkView>(this->allocator.arena, this->links.size());
     for (U64 index = 0; index < this->nodes.size(); ++index)
         this->geometry_positions[index] = this->nodes[index].position;
     for (U64 index = 0; index < this->links.size(); ++index)

@@ -56,8 +56,8 @@ class SnapshotGenerator
     ReplayError error = {};
   public:
     SnapshotGenerator(std::shared_ptr<const Network> network, F64 spacing = 0) noexcept;
-    ReplayError apply_events(Buffer<const SimulationEvent> events) noexcept;
-    Buffer<const EntityPose> evaluate(Arena* arena, F64 time) const noexcept;
+    ReplayError apply_events(Span<const SimulationEvent> events) noexcept;
+    Span<const EntityPose> evaluate(Arena* arena, F64 time) const noexcept;
     const ReplayState& get_state() const noexcept;
   private:
     ReplayError _fail(const SimulationEvent& event, String8 reason) noexcept;

@@ -44,7 +44,7 @@ class Transport
     {
         UpdateType update_type;
         SimulationMetadata metadata;
-        Buffer<SimulationEvent> events;
+        Span<SimulationEvent> events;
         std::shared_ptr<const Network> network;
         String8 error;
         String8 scenario;

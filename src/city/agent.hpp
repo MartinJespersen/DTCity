@@ -30,7 +30,7 @@ struct AgentModelRenderInfo
 {
     // rendering
     Array<render::AgentModelInfo> geometry;
-    Array<render::Handle> texture_handles;
+    Array<render::Image> texture_handles;
 };
 struct AgentVisual
 {

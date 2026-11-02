@@ -18,7 +18,7 @@ struct TileBvhBuildItem
 };
 
 TileBvhBuild
-tile_bvh_nodes_build(Arena* arena, Buffer<const Rng3F32> bounds, U32 leaf_item_limit)
+tile_bvh_nodes_build(Arena* arena, Span<const Rng3F32> bounds, U32 leaf_item_limit)
 {
     Assert(leaf_item_limit > 0);
     Assert(bounds.size <= max_U32 / 2);
@@ -27,9 +27,9 @@ tile_bvh_nodes_build(Arena* arena, Buffer<const Rng3F32> bounds, U32 leaf_item_l
     if (item_count == 0)
         return result;
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<TileBvhBuildItem> items = buffer_alloc<TileBvhBuildItem>(scratch.arena, item_count);
-    result.nodes = buffer_alloc<TileBvhGpuNode>(arena, (U64)item_count * 2 - 1);
-    result.item_indices = buffer_alloc<U32>(arena, item_count);
+    Span<TileBvhBuildItem> items = span_alloc<TileBvhBuildItem>(scratch.arena, item_count);
+    result.nodes = span_alloc<TileBvhGpuNode>(arena, (U64)item_count * 2 - 1);
+    result.item_indices = span_alloc<U32>(arena, item_count);
     for (U32 item_idx = 0; item_idx < item_count; ++item_idx)
     {
         items.data[item_idx].source_index = item_idx;

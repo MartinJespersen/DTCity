@@ -266,7 +266,7 @@ Transport::_update(Arena* arena, StreamUpdate* out_stream_update)
                     ondemand::array array;
                     json_error = object["stream"].get_array().get(array);
                     if (json_error) return SimulationError(SimulationErrorType::Json, json_error);
-                    Buffer<SimulationEvent> incoming = {};
+                    Span<SimulationEvent> incoming = {};
                     json_error = simulation_stream_events_from_json(arena, array, &incoming, &out_stream_update->error);
                     if (json_error) return SimulationError(SimulationErrorType::Json, json_error);
                     if (replay) this->history_pending = false;

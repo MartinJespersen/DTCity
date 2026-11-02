@@ -106,7 +106,7 @@ render_ctx_create(String8 shader_path, io::IO* io_ctx, async::ThreadPool* thread
     vk_ctx->render_thread_id = os_tid();
 
     const char* validation_layers[] = {"VK_LAYER_KHRONOS_validation"};
-    vk_ctx->validation_layers = buffer_alloc<String8>(vk_ctx->arena, ArrayCount(validation_layers));
+    vk_ctx->validation_layers = span_alloc<String8>(vk_ctx->arena, ArrayCount(validation_layers));
     for (U32 i = 0; i < ArrayCount(validation_layers); i++)
     {
         vk_ctx->validation_layers.data[i] = {str8_c_string(validation_layers[i])};
@@ -125,7 +125,7 @@ render_ctx_create(String8 shader_path, io::IO* io_ctx, async::ThreadPool* thread
         VK_KHR_SHADER_RELAXED_EXTENDED_INSTRUCTION_EXTENSION_NAME,
 #endif
     };
-    vk_ctx->device_extensions = buffer_alloc<String8>(vk_ctx->arena, ArrayCount(device_extensions));
+    vk_ctx->device_extensions = span_alloc<String8>(vk_ctx->arena, ArrayCount(device_extensions));
     for (U32 i = 0; i < ArrayCount(device_extensions); i++)
     {
         vk_ctx->device_extensions.data[i] = {str8_c_string(device_extensions[i])};
@@ -158,7 +158,7 @@ render_ctx_create(String8 shader_path, io::IO* io_ctx, async::ThreadPool* thread
 
     constexpr U64 dummy_storage_buffer_size = 64;
     U8 dummy_storage_buffer_data[dummy_storage_buffer_size] = {};
-    Buffer<U8> dummy_storage_buffer = {.data = dummy_storage_buffer_data, .size = dummy_storage_buffer_size};
+    Span<U8> dummy_storage_buffer = {.data = dummy_storage_buffer_data, .size = dummy_storage_buffer_size};
     render::BufferInfo dummy_storage_buffer_info =
         render::BufferInfo(dummy_storage_buffer, render::BufferType_StorageBuffer);
     vk_ctx->dummy_storage_buffer_handle =
@@ -215,7 +215,7 @@ render_ctx_create(String8 shader_path, io::IO* io_ctx, async::ThreadPool* thread
         vkCreateSemaphore(vk_ctx->device, &fence_sem_info, nullptr, &vk_ctx->in_flight_fence_sem.semaphore));
     vk_ctx->in_flight_fence_sem.count = 0;
 
-    vk_ctx->image_available_semaphores = buffer_alloc<VkSemaphore>(vk_ctx->arena, MAX_FRAMES_IN_FLIGHT);
+    vk_ctx->image_available_semaphores = span_alloc<VkSemaphore>(vk_ctx->arena, MAX_FRAMES_IN_FLIGHT);
     VkSemaphoreCreateInfo semaphore_info{};
     semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     for (U32 i = 0; i < vk_ctx->image_available_semaphores.size; i++)
@@ -467,14 +467,14 @@ latest_hovered_object_id_get()
 }
 
 // ~mgj: Texture interface functions
-Handle
+Image
 texture_zero_handle_get()
 {
     vulkan::Context* vk_ctx = vulkan::ctx_get();
     return vk_ctx->null_texture_handle;
 }
 
-Handle
+Image
 texture_handle_create(SamplerInfo* sampler_info)
 {
     vulkan::Context* vk_ctx = vulkan::ctx_get();
@@ -487,7 +487,7 @@ texture_handle_create(SamplerInfo* sampler_info)
     VkSampler vk_sampler = vulkan::sampler_create(vk_ctx->device, &sampler_create_info);
 
     // ~mgj: Assign values to texture
-    render::Handle asset_handle = render::Handle::texture_handle_create();
+    render::Image asset_handle = render::Image::texture_handle_create();
     os_mutex_scope_w(asset_manager->texture_mutex)
     {
         AssetItem<vulkan::TextureHandle>* asset_item = (AssetItem<vulkan::TextureHandle>*)asset_handle.ptr;
@@ -499,7 +499,7 @@ texture_handle_create(SamplerInfo* sampler_info)
     return asset_handle;
 }
 
-render::Handle
+render::Image
 texture_load_async(render::SamplerInfo* sampler_info, String8 texture_path)
 {
     ScratchScope scratch = ScratchScope(0, 0);
@@ -509,7 +509,7 @@ texture_load_async(render::SamplerInfo* sampler_info, String8 texture_path)
     render::TextureLoadingInfo* texture_load_info = PushStruct(thread_input->arena, render::TextureLoadingInfo);
     texture_load_info->tex_path = push_str8_copy(thread_input->arena, texture_path);
     thread_input->user_data = texture_load_info;
-    render::Handle handle = render::texture_handle_create(sampler_info);
+    render::Image handle = render::texture_handle_create(sampler_info);
     render::handle_list_push(thread_input, handle);
 
     thread_input->loading_func = vulkan::texture_loading_from_path_thread;
@@ -520,13 +520,13 @@ texture_load_async(render::SamplerInfo* sampler_info, String8 texture_path)
     return handle;
 }
 
-Handle
-texture_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::SamplerInfo* sampler_info, Buffer<U8> tex_buf)
+Image
+texture_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::SamplerInfo* sampler_info, Span<U8> tex_buf)
 {
     ScratchScope scratch = ScratchScope(0, 0);
 
     Assert(tex_buf.size > 0 && "Texture file not found");
-    render::Handle tex_handle = render::texture_handle_create(sampler_info);
+    render::Image tex_handle = render::texture_handle_create(sampler_info);
     B32 err = vulkan::texture_gpu_upload_cmd_recording((VkCommandBuffer)thread_ctx->cmd_buffer, tex_handle, tex_buf);
     if (err)
     {
@@ -537,14 +537,14 @@ texture_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::SamplerInfo* s
     return tex_handle;
 }
 
-Handle
+Image
 texture_load_sync(render::SamplerInfo* sampler_info, TextureUploadData* tex_data, void* cmd)
 {
     prof_scope_marker;
     ScratchScope scratch = ScratchScope(0, 0);
 
     // ~mgj: make input ready for texture loading on thread
-    render::Handle handle = render::texture_handle_create(sampler_info);
+    render::Image handle = render::texture_handle_create(sampler_info);
 
     {
         Assert(tex_data);
@@ -568,42 +568,49 @@ texture_load_sync(render::SamplerInfo* sampler_info, TextureUploadData* tex_data
 }
 
 void
-handle_destroy(render::Handle handle)
+handle_destroy(Image handle)
 {
     handle_destroy_deferred(handle);
 }
 
 void
-handle_destroy_deferred(render::Handle handle)
+handle_destroy(Buffer handle)
 {
-    if (render::is_handle_zero(handle) == false)
-    {
-        if (handle.type == HandleType::Buffer)
-        {
-            auto* item = vulkan::asset_manager_buffer_item_get(handle);
-            Assert(item);
-            U32 previous = item->item.reference_count.fetch_sub(1, std::memory_order_acq_rel);
-            Assert(previous > 0);
-            if (previous > 1)
-                return;
-        }
-        vulkan::deletion_queue_push(handle);
-    }
+    handle_destroy_deferred(handle);
 }
 
 void
-buffer_retain(render::Handle handle)
+handle_destroy_deferred(Image handle)
+{
+    if (!is_handle_zero(handle))
+        vulkan::deletion_queue_push(handle);
+}
+
+void
+handle_destroy_deferred(Buffer handle)
+{
+    if (is_handle_zero(handle)) return;
+    auto* item = vulkan::asset_manager_buffer_item_get(handle);
+    Assert(item);
+    U32 previous = item->item.reference_count.fetch_sub(1, std::memory_order_acq_rel);
+    Assert(previous > 0);
+    if (previous == 1)
+        vulkan::deletion_queue_push(handle);
+}
+
+void
+buffer_retain(render::Buffer handle)
 {
     if (render::is_handle_zero(handle))
         return;
-    Assert(handle.type == HandleType::Buffer);
+
     auto* item = vulkan::asset_manager_buffer_item_get(handle);
     Assert(item);
     U32 previous = item->item.reference_count.fetch_add(1, std::memory_order_relaxed);
     Assert(previous > 0);
 }
 
-Handle
+Buffer
 _buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info, String8 debug_name)
 {
     prof_scope_marker;
@@ -611,24 +618,24 @@ _buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* bu
     {
         DEBUG_LOG("Zero handle created for buffer\n");
         InvalidPath;
-        return render::handle_zero();
+        return {};
     }
 
     VmaAllocationCreateInfo vma_info = {0};
     vma_info.usage = VMA_MEMORY_USAGE_AUTO;
     vma_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
-    Handle handle = vulkan::asset_manager_buffer_allocation_create(thread_ctx, buffer_info, vma_info);
+    Buffer handle = vulkan::asset_manager_buffer_allocation_create(thread_ctx, buffer_info, vma_info);
     render::AssetItem<vulkan::BufferHandle>* asset_item_buffer = vulkan::asset_manager_buffer_item_get(handle);
     vulkan::BufferHandle* buffer_handle = &asset_item_buffer->item;
 
     // ~mgj: Create staging buffer allocation
     buffer_handle->staging_buffer = vulkan::asset_manager_buffer_from_staging(
-        (VkCommandBuffer)thread_ctx->cmd_buffer, buffer_info, buffer_handle->buffer_alloc.buffer);
+        (VkCommandBuffer)thread_ctx->cmd_buffer, buffer_info, buffer_handle->span_alloc.buffer);
 
 #if BUILD_DEBUG
     ScratchScope scratch = ScratchScope(0, 0);
-    vulkan::asset_manager_debug_name_set(buffer_handle->buffer_alloc.allocation, debug_name);
+    vulkan::asset_manager_debug_name_set(buffer_handle->span_alloc.allocation, debug_name);
     String8 staging_debug_name = str8_concat(scratch.arena, debug_name, S("(staging buffer)"));
     vulkan::asset_manager_debug_name_set(buffer_handle->staging_buffer.allocation, staging_debug_name);
 #endif
@@ -636,21 +643,21 @@ _buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* bu
     return handle;
 }
 
-Handle
+Buffer
 _buffer_load_immediate(render::BufferInfo* buffer_info, String8 debug_name)
 {
     if (buffer_info->buffer.size == 0)
     {
         DEBUG_LOG("Zero handle created for buffer\n");
         InvalidPath;
-        return render::handle_zero();
+        return {};
     }
 
-    render::Handle handle = vulkan::asset_manager_buffer_immediate_create(buffer_info, debug_name);
+    render::Buffer handle = vulkan::asset_manager_buffer_immediate_create(buffer_info, debug_name);
     return handle;
 }
 
-render::Handle
+render::Buffer
 buffer_load_async(render::BufferInfo* buffer_info)
 {
     prof_scope_marker;
@@ -658,13 +665,13 @@ buffer_load_async(render::BufferInfo* buffer_info)
     {
         DEBUG_LOG("Zero handle created for buffer\n");
         InvalidPath;
-        return render::handle_zero();
+        return {};
     }
 
     vulkan::Context* vk_ctx = vulkan::ctx_get();
     vulkan::AssetManager* asset_manager = vk_ctx->asset_manager;
     render::BufferType buffer_type = (render::BufferType)buffer_info->buffer_type;
-    render::Handle asset_handle = render::Handle::buffer_handle_create(buffer_type);
+    render::Buffer asset_handle = render::Buffer::buffer_handle_create(buffer_type);
 
     // ~mgj: Create buffer allocation
     VmaAllocationCreateInfo vma_info = {0};
@@ -688,7 +695,7 @@ buffer_load_async(render::BufferInfo* buffer_info)
     {
         AssetItem<vulkan::BufferHandle>* asset_item = (AssetItem<vulkan::BufferHandle>*)asset_handle.ptr;
         vulkan::BufferHandle* asset_buffer = (vulkan::BufferHandle*)&asset_item->item;
-        asset_buffer->buffer_alloc = buffer;
+        asset_buffer->span_alloc = buffer;
         asset_buffer->item_byte_size = buffer_info->type_size;
         asset_buffer->elem_count = buffer_info->elem_count;
     }
@@ -700,7 +707,7 @@ buffer_load_async(render::BufferInfo* buffer_info)
     // Copy buffer_info to thread_input arena to ensure it persists for async execution
     render::BufferInfo* buffer_info_copy = PushStruct(thread_input->arena, render::BufferInfo);
     *buffer_info_copy = *buffer_info;
-    buffer_info_copy->buffer = buffer_alloc<U8>(thread_input->arena, buffer_info->buffer.size);
+    buffer_info_copy->buffer = span_alloc<U8>(thread_input->arena, buffer_info->buffer.size);
     MemoryCopy(buffer_info_copy->buffer.data, buffer_info->buffer.data, buffer_info->buffer.size);
 
     thread_input->user_data = buffer_info_copy;
@@ -735,7 +742,7 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
     B32 link_agent_counts_loaded = false;
     if (pipeline_input->link_agent_count_buffer.buffer.size)
     {
-        render::Handle count_handle = pipeline_input->link_agent_count_buffer.buffer[vk_ctx->current_frame].handle;
+        render::Buffer count_handle = pipeline_input->link_agent_count_buffer.buffer[vk_ctx->current_frame].handle;
         link_agent_counts_loaded = render::is_resource_loaded(count_handle, &asset_link_agent_counts);
     }
     B32 dummy_storage_buffer_loaded =
@@ -762,8 +769,8 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
         push_constants.overlay_enabled = overlay_enabled;
         if (colormap_enabled)
         {
-            push_constants.colormap_address = asset_colormap->item.buffer_alloc.device_address;
-            push_constants.colormap_len = asset_colormap->item.buffer_alloc.size / (3 * sizeof(F32));
+            push_constants.colormap_address = asset_colormap->item.span_alloc.device_address;
+            push_constants.colormap_len = asset_colormap->item.span_alloc.size / (3 * sizeof(F32));
         }
         push_constants.overlay_translation_x = pipeline_input->overlay_translation.x;
         push_constants.overlay_translation_y = pipeline_input->overlay_translation.y;
@@ -779,14 +786,14 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
 
         vulkan::TilePipelineNode* node = PushStruct(vk_ctx->render_frame_arena, vulkan::TilePipelineNode);
         node->mesh_kind = pipeline_input->mesh_kind;
-        node->vertex_alloc = asset_vertex_buffer->item.buffer_alloc;
-        node->index_alloc = asset_index_buffer->item.buffer_alloc;
-        node->road_segment_alloc = asset_dummy_storage_buffer->item.buffer_alloc;
-        node->link_agent_count_alloc = link_agent_counts_loaded ? asset_link_agent_counts->item.buffer_alloc
-                                                            : asset_dummy_storage_buffer->item.buffer_alloc;
+        node->vertex_alloc = asset_vertex_buffer->item.span_alloc;
+        node->index_alloc = asset_index_buffer->item.span_alloc;
+        node->road_segment_alloc = asset_dummy_storage_buffer->item.span_alloc;
+        node->link_agent_count_alloc = link_agent_counts_loaded ? asset_link_agent_counts->item.span_alloc
+                                                            : asset_dummy_storage_buffer->item.span_alloc;
         if (road_segment_loaded)
         {
-            node->road_segment_alloc = asset_road_segment_buffer->item.buffer_alloc;
+            node->road_segment_alloc = asset_road_segment_buffer->item.span_alloc;
         }
         node->push_constants = push_constants;
         node->index_count = pipeline_input->index_count;
@@ -818,63 +825,43 @@ blend_3d_draw(render::Blend3DPipelineData pipeline_input)
         render::is_resource_loaded(pipeline_input.texture_handle, &asset_texture) &&
         render::is_resource_loaded(pipeline_input.colormap_handle, &asset_colormap))
     {
-        vulkan::blend_3d_bucket_add(&asset_vertex_buffer->item.buffer_alloc, &asset_index_buffer->item.buffer_alloc,
+        vulkan::blend_3d_bucket_add(&asset_vertex_buffer->item.span_alloc, &asset_index_buffer->item.span_alloc,
                                     pipeline_input.texture_handle, pipeline_input.colormap_handle,
                                     pipeline_input.camera_handle);
     }
 }
 
-render::AssetItem<vulkan::BufferHandle>*
-_render_asset_item_get(render::Handle handle, vulkan::BufferHandle*)
+bool
+is_resource_loaded(Buffer handle)
 {
-    return handle.type == render::HandleType::Buffer ? vulkan::asset_manager_buffer_item_get(handle) : 0;
-}
-
-render::AssetItem<vulkan::TextureHandle>*
-_render_asset_item_get(render::Handle handle, vulkan::TextureHandle*)
-{
-    return handle.type == render::HandleType::Texture ? vulkan::asset_manager_texture_item_get(handle) : 0;
+    AssetItem<vulkan::BufferHandle>* asset = 0;
+    return is_resource_loaded(handle, &asset);
 }
 
 bool
-is_resource_loaded(render::Handle handle)
+is_resource_loaded(Image handle)
 {
-    switch (handle.type)
-    {
-        case render::HandleType::Buffer:
-        {
-            render::AssetItem<vulkan::BufferHandle>* asset = 0;
-            return is_resource_loaded(handle, &asset);
-        }
-        case render::HandleType::Texture:
-        {
-            render::AssetItem<vulkan::TextureHandle>* asset = 0;
-            return is_resource_loaded(handle, &asset);
-        }
-        default: break;
-    }
-
-    return false;
+    AssetItem<vulkan::TextureHandle>* asset = 0;
+    return is_resource_loaded(handle, &asset);
 }
 
-Handle
-Handle::texture_handle_create()
+
+Image
+Image::texture_handle_create() noexcept
 {
     vulkan::AssetManager* asset_manager = vulkan::asset_manager_get();
     os_rw_mutex_take_w(asset_manager->texture_mutex);
-    Handle handle = asset_manager_item_create(&asset_manager->texture_list, &asset_manager->texture_free_list,
-                                              render::HandleType::Texture);
+    Image handle = asset_manager_item_create<Image>(&asset_manager->texture_list, &asset_manager->texture_free_list);
     os_rw_mutex_drop_w(asset_manager->texture_mutex);
     return handle;
 }
 
-Handle
-Handle::buffer_handle_create(BufferType buffer_type)
+Buffer
+Buffer::buffer_handle_create(BufferType buffer_type) noexcept
 {
     vulkan::AssetManager* asset_manager = vulkan::asset_manager_get();
     os_rw_mutex_take_w(asset_manager->buffer_mutex);
-    Handle handle = asset_manager_item_create(&asset_manager->buffer_list, &asset_manager->buffer_free_list,
-                                              render::HandleType::Buffer);
+    Buffer handle = asset_manager_item_create<Buffer>(&asset_manager->buffer_list, &asset_manager->buffer_free_list);
     render::AssetItem<vulkan::BufferHandle>* asset_item = (render::AssetItem<vulkan::BufferHandle>*)handle.ptr;
     asset_item->item.type = buffer_type;
     asset_item->item.reference_count.store(1, std::memory_order_relaxed);
@@ -913,12 +900,12 @@ handle_done_loading(render::HandleList handles)
 {
     for (render::HandleNode* node = handles.first; node; node = node->next)
     {
-        render::Handle handle = node->handle;
+        render::QueuedResource handle = node->handle;
         switch (handle.type)
         {
-            case render::HandleType::Buffer:
+            case render::QueuedResourceKind::Buffer:
             {
-                render::AssetItem<vulkan::BufferHandle>* asset = vulkan::asset_manager_buffer_item_get(handle);
+                render::AssetItem<vulkan::BufferHandle>* asset = vulkan::asset_manager_buffer_item_get(static_cast<render::Buffer>(handle));
                 if (asset)
                 {
                     buffer_destroy(&asset->item.staging_buffer);
@@ -928,9 +915,9 @@ handle_done_loading(render::HandleList handles)
                 }
             }
             break;
-            case render::HandleType::Texture:
+            case render::QueuedResourceKind::Texture:
             {
-                render::AssetItem<vulkan::TextureHandle>* asset = vulkan::asset_manager_texture_item_get(handle);
+                render::AssetItem<vulkan::TextureHandle>* asset = vulkan::asset_manager_texture_item_get(static_cast<render::Image>(handle));
                 if (asset)
                 {
                     vulkan::TextureHandle* texture = &asset->item;
@@ -959,8 +946,8 @@ mesh_handles_create_and_upload(PrimitiveMesh& prim_mesh)
     thread_cmd_buffer_record(thread_ctx);
     defer(thread_cmd_buffer_end(thread_ctx));
 
-    Handle vertex_handle = buffer_load_sync(thread_ctx, &vertex_buffer_info, S("Primitive Vertex Buffer Handle"));
-    Handle index_handle = buffer_load_sync(thread_ctx, &index_buffer_info, S("Primitive Index Buffer Handle"));
+    Buffer vertex_handle = buffer_load_sync(thread_ctx, &vertex_buffer_info, S("Primitive Vertex Buffer Handle"));
+    Buffer index_handle = buffer_load_sync(thread_ctx, &index_buffer_info, S("Primitive Index Buffer Handle"));
 
     return render::MeshHandle{vertex_handle, index_handle};
 }
@@ -971,7 +958,7 @@ render_model_lod_upload(PrimitiveMesh& mesh)
     ScratchScope scratch = ScratchScope(0, 0);
     Assert(mesh.indices.size % 3 == 0);
     // Expand the convenience PrimitiveMesh indices for the meshlet builder.
-    Buffer<U32> indices = buffer_alloc<U32>(scratch.arena, mesh.indices.size);
+    Span<U32> indices = span_alloc<U32>(scratch.arena, mesh.indices.size);
     for (U64 i = 0; i < mesh.indices.size; ++i)
     {
         Assert(mesh.indices.data[i] < mesh.vertices.size);
@@ -982,7 +969,7 @@ render_model_lod_upload(PrimitiveMesh& mesh)
 }
 
 ModelLodGeometry
-render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, Arena* source_arena)
+render_model_lod_upload(Span<PrimitiveVertex> vertices, Span<U32> indices, Arena* source_arena)
 {
     prof_scope_marker;
     ScratchScope scratch = ScratchScope(&source_arena, 1);
@@ -1001,11 +988,11 @@ render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, A
     constexpr U32 max_triangles = 64;
     constexpr U32 max_lods = MODEL_LOD_MAX_COUNT;
     constexpr U32 header_words = MODEL_GEOMETRY_HEADER_WORD_COUNT;
-    Buffer<meshopt_Meshlet> lod_meshlets[max_lods] = {};
-    Buffer<U32> lod_vertex_refs[max_lods] = {};
-    Buffer<U8> lod_triangles[max_lods] = {};
+    Span<meshopt_Meshlet> lod_meshlets[max_lods] = {};
+    Span<U32> lod_vertex_refs[max_lods] = {};
+    Span<U8> lod_triangles[max_lods] = {};
     F32 lod_errors[max_lods] = {};
-    Buffer<U32> indexed_lods[max_lods] = {};
+    Span<U32> indexed_lods[max_lods] = {};
     U32 lod_count = 0;
     U32 max_meshlet_count = 0;
     U64 word_count = header_words;
@@ -1013,10 +1000,10 @@ render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, A
     U64 previous_index_count = indices.size + 1;
     for (U32 lod = 0; lod < max_lods; ++lod)
     {
-        Buffer<U32> lod_indices = indices;
+        Span<U32> lod_indices = indices;
         if (lod > 0)
         {
-            lod_indices = buffer_alloc<U32>(scratch.arena, indices.size);
+            lod_indices = span_alloc<U32>(scratch.arena, indices.size);
             U64 target_count = (indices.size >> lod) / 3 * 3;
             if (target_count < 3)
             {
@@ -1043,9 +1030,9 @@ render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, A
             continue;
         }
         U64 capacity = meshopt_buildMeshletsBound(lod_indices.size, max_vertices, max_triangles);
-        lod_meshlets[lod] = buffer_alloc<meshopt_Meshlet>(scratch.arena, capacity);
-        lod_vertex_refs[lod] = buffer_alloc<U32>(scratch.arena, capacity * max_vertices);
-        lod_triangles[lod] = buffer_alloc<U8>(scratch.arena, capacity * max_triangles * 3);
+        lod_meshlets[lod] = span_alloc<meshopt_Meshlet>(scratch.arena, capacity);
+        lod_vertex_refs[lod] = span_alloc<U32>(scratch.arena, capacity * max_vertices);
+        lod_triangles[lod] = span_alloc<U8>(scratch.arena, capacity * max_triangles * 3);
         lod_meshlets[lod].size =
             meshopt_buildMeshlets(lod_meshlets[lod].data, lod_vertex_refs[lod].data, lod_triangles[lod].data,
                                   lod_indices.data, lod_indices.size, &vertices.data[0].pos.x, vertices.size,
@@ -1058,7 +1045,7 @@ render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, A
         ++lod_count;
     }
     Assert(word_count <= max_U32 / sizeof(U32));
-    Buffer<U32> meshlet_words = buffer_alloc<U32>(scratch.arena, word_count);
+    Span<U32> meshlet_words = span_alloc<U32>(scratch.arena, word_count);
     glm::vec3 minimum = vertices.data[0].pos;
     glm::vec3 maximum = minimum;
     for (PrimitiveVertex& vertex : vertices)
@@ -1123,8 +1110,8 @@ render_model_lod_upload(Buffer<PrimitiveVertex> vertices, Buffer<U32> indices, A
     ThreadWorkerCmdCtx* thread_ctx = thread_ctx_create();
     thread_cmd_buffer_record(thread_ctx);
     defer(thread_cmd_buffer_end(thread_ctx));
-    Handle vertex_handle = buffer_load_sync(thread_ctx, &vertex_info, S("Model LOD Vertices"));
-    Handle index_handle = buffer_load_sync(thread_ctx, &index_info, S("Model LOD Geometry"));
+    Buffer vertex_handle = buffer_load_sync(thread_ctx, &vertex_info, S("Model LOD Vertices"));
+    Buffer index_handle = buffer_load_sync(thread_ctx, &index_info, S("Model LOD Geometry"));
     ModelLodGeometry result = {vertex_handle, index_handle, lod_count, max_meshlet_count, 1.0f};
     return result;
 }
@@ -1137,6 +1124,18 @@ render_model_lod_destroy(ModelLodGeometry mesh)
         handle_destroy_deferred(mesh.vertex_buffer_handle);
         handle_destroy_deferred(mesh.lod_buffer_handle);
     }
+}
+
+render::AssetItem<vulkan::BufferHandle>*
+_render_asset_item_get(render::Buffer handle, vulkan::BufferHandle*)
+{
+    return vulkan::asset_manager_buffer_item_get(handle);
+}
+
+render::AssetItem<vulkan::TextureHandle>*
+_render_asset_item_get(render::Image handle, vulkan::TextureHandle*)
+{
+    return vulkan::asset_manager_texture_item_get(handle);
 }
 
 } // namespace render

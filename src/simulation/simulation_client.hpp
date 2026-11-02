@@ -25,7 +25,7 @@ struct PlaybackClock
 struct EventBatch
 {
     Allocator allocator;
-    Buffer<SimulationEvent> events;
+    Span<SimulationEvent> events;
     U64 cursor = {};
     EventBatch() noexcept;
 };

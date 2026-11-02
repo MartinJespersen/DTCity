@@ -19,7 +19,7 @@ struct SimulationFrame
     U64 generation;
     F64 evaluated_time;
     FrameAvailability availability;
-    Buffer<const EntityPose> entity_poses;
+    Span<const EntityPose> entity_poses;
 };
 
 struct LinkOccupancy
@@ -34,6 +34,6 @@ struct LinkOccupancyFrame
     U64 generation;
     F64 evaluated_time;
     FrameAvailability availability;
-    Buffer<const LinkOccupancy> links;
+    Span<const LinkOccupancy> links;
 };
 }

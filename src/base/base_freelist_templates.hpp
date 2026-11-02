@@ -4,8 +4,8 @@
 
 // Template implementations
 template <typename T>
-BufferHandle<T>
-buffer_from_pow2_freelist(Arena* arena, Pow2Freelist* freelist, U64 count)
+SpanHandle<T>
+span_from_pow2_freelist(Arena* arena, Pow2Freelist* freelist, U64 count)
 {
     U64 element_byte_size = sizeof(T);
     U64 requested_capacity = Max(count, 1ULL);
@@ -31,14 +31,14 @@ buffer_from_pow2_freelist(Arena* arena, Pow2Freelist* freelist, U64 count)
     T* data = (T*)((U8*)dyn_arr_node + arr_offset);
     MemoryZero(data, requested_byte_size);
 
-    BufferHandle<T> buffer_handle = BufferHandle(data, requested_capacity, dyn_arr_node->gen_id);
+    SpanHandle<T> buffer_handle = SpanHandle(data, requested_capacity, dyn_arr_node->gen_id);
 
     return buffer_handle;
 }
 
 template <typename T>
 bool
-buffer_push_to_freelist(Pow2Freelist* freelist, BufferHandle<T>& handle)
+span_push_to_freelist(Pow2Freelist* freelist, SpanHandle<T>& handle)
 {
     bool result = false;
     if (handle.gen_id)
@@ -65,24 +65,6 @@ buffer_push_to_freelist(Pow2Freelist* freelist, BufferHandle<T>& handle)
 }
 
 template <typename T>
-BufferHandle<T>
-buffer_handle_from_chunk_list(Arena* arena, Pow2Freelist* freelist, ChunkList<T>* list)
-{
-    BufferHandle<T> buffer_handle = buffer_from_pow2_freelist<T>(arena, freelist, list->total_count);
-    Buffer<T> buffer = {};
-    if (buffer_handle.buffer_try_get(&buffer))
-    {
-        U64 offset = 0;
-        for (ChunkItem<T>* chunk = list->first; chunk; chunk = chunk->next)
-        {
-            MemoryCopy(buffer.data + offset, chunk->values, chunk->count * sizeof(T));
-            offset += chunk->count;
-        }
-    }
-    return buffer_handle;
-}
-
-template <typename T>
 U32
 _pow2_freelist_offset_calc()
 {
@@ -92,7 +74,7 @@ _pow2_freelist_offset_calc()
 
 template <typename T>
 bool
-BufferHandle<T>::buffer_try_get(Buffer<T>* out)
+SpanHandle<T>::span_try_get(Span<T>* out)
 {
     bool result = false;
     if (this->gen_id)

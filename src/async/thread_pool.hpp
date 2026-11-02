@@ -56,7 +56,7 @@ struct ThreadPool
     std::atomic<U32> in_flight_count;
     std::atomic<U32> pending_task_count;
     std::atomic<U32> retired_task_count;
-    Buffer<OS_Handle> thread_handles;
+    Span<OS_Handle> thread_handles;
     Heap<WorkerItem>* timer_min_heap;
     Queue<WorkerItem>* mpmc_queue;
     OS_Handle work_mutex;

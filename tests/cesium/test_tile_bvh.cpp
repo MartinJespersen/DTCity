@@ -48,9 +48,9 @@ TEST_CASE("tile BVH keeps registrations when surface and road parts become empty
             entry.triangle_bvh_buffer = {};
             if (entry.triangle_count)
             {
-                entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(buffer_id), 1, render::HandleType::Buffer};
-                entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(buffer_id + 1), 1, render::HandleType::Buffer};
-                entry.triangle_bvh_buffer = {reinterpret_cast<void*>(buffer_id + 2), 1, render::HandleType::Buffer};
+                entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(buffer_id), 1};
+                entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(buffer_id + 1), 1};
+                entry.triangle_bvh_buffer = {reinterpret_cast<void*>(buffer_id + 2), 1};
                 ++expected_parts;
             }
         }
@@ -90,9 +90,9 @@ TEST_CASE("tile BVH queues changes and publishes only completed versions")
     entry.mesh_revision = 2;
     entry.bounds.min = {-1, -2, -3};
     entry.bounds.max = {4, 5, 6};
-    entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(101), 1, render::HandleType::Buffer};
-    entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(102), 1, render::HandleType::Buffer};
-    entry.triangle_bvh_buffer = {reinterpret_cast<void*>(103), 1, render::HandleType::Buffer};
+    entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(101), 1};
+    entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(102), 1};
+    entry.triangle_bvh_buffer = {reinterpret_cast<void*>(103), 1};
     // Represent the tile batch's original ownership.
     for (U32 index = 101; index <= 103; ++index)
         backend.buffer_references[index] = 1;
@@ -189,9 +189,9 @@ TEST_CASE("tile BVH preserves changes queued during an outstanding upload")
     city::TileMeshBvhEntry entry = {};
     entry.triangle_count = 1;
     entry.query_enabled = true;
-    entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(111), 1, render::HandleType::Buffer};
-    entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(112), 1, render::HandleType::Buffer};
-    entry.triangle_bvh_buffer = {reinterpret_cast<void*>(113), 1, render::HandleType::Buffer};
+    entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(111), 1};
+    entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(112), 1};
+    entry.triangle_bvh_buffer = {reinterpret_cast<void*>(113), 1};
     entry.handle = bvh.insert(entry);
     CHECK(bvh.update({}, {}).gen_id == 0);
     U32 pending = backend.created;
@@ -274,9 +274,9 @@ TEST_CASE("tile BVH registration handles survive growth and slot reuse")
     city::TileMeshBvhEntry entry = {};
     entry.triangle_count = 1;
     entry.query_enabled = true;
-    entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(121), 1, render::HandleType::Buffer};
-    entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(122), 1, render::HandleType::Buffer};
-    entry.triangle_bvh_buffer = {reinterpret_cast<void*>(123), 1, render::HandleType::Buffer};
+    entry.mesh.vertex_buffer_handle = {reinterpret_cast<void*>(121), 1};
+    entry.mesh.index_buffer_handle = {reinterpret_cast<void*>(122), 1};
+    entry.triangle_bvh_buffer = {reinterpret_cast<void*>(123), 1};
     PoolHandle reused = bvh.insert(entry);
     CHECK(reused.idx == handles[44].idx);
     CHECK(reused.gen_id != handles[44].gen_id);
@@ -307,14 +307,13 @@ TEST_CASE("tile BVH includes selected meshes while cached parents stay registere
     {
         auto& entry = entries[index];
         entry.triangle_count = 1;
-        render::Handle* buffers[] = {&entry.mesh.vertex_buffer_handle, &entry.mesh.index_buffer_handle,
+        render::Buffer* buffers[] = {&entry.mesh.vertex_buffer_handle, &entry.mesh.index_buffer_handle,
                                     &entry.triangle_bvh_buffer};
         for (U32 buffer = 0; buffer < ArrayCount(buffers); ++buffer)
         {
-            render::Handle& handle = *buffers[buffer];
+            render::Buffer& handle = *buffers[buffer];
             handle.u64 = 141 + (U64)index * 3 + buffer;
             handle.gen_id = 1;
-            handle.type = render::HandleType::Buffer;
             backend.buffer_references[handle.u64] = 1; // Loaded tile owns the cached buffers.
         }
         entry.handle = bvh.insert(entry);
@@ -367,10 +366,9 @@ TEST_CASE("tile BVH includes selected meshes while cached parents stay registere
     for (U32 buffer = 141; buffer <= 146; ++buffer)
     {
         CHECK(backend.buffer_references[buffer] == 1);
-        render::Handle handle = {};
+        render::Buffer handle = {};
         handle.u64 = buffer;
         handle.gen_id = 1;
-        handle.type = render::HandleType::Buffer;
         render::handle_destroy_deferred(handle);
     }
 }
@@ -380,7 +378,7 @@ TEST_CASE("tile BVH builds a large streamed mesh set")
     Arena* arena = arena_alloc();
     defer(arena_release(arena));
     constexpr U32 count = 10000;
-    Buffer<Rng3F32> bounds = buffer_alloc<Rng3F32>(arena, count);
+    Span<Rng3F32> bounds = span_alloc<Rng3F32>(arena, count);
     for (U32 index = 0; index < count; ++index)
     {
         U32 row = index / 100;
@@ -399,7 +397,7 @@ TEST_CASE("tile BVH builds a large streamed mesh set")
     CHECK(tree.nodes.data[0].bounds_min[0] == 0);
     CHECK(tree.nodes.data[0].bounds_max[0] == 998);
     CHECK(tree.nodes.data[0].bounds_max[1] == 998);
-    Buffer<U8> visited = buffer_alloc<U8>(arena, count);
+    Span<U8> visited = span_alloc<U8>(arena, count);
     for (U32 source : tree.item_indices)
     {
         REQUIRE(source < count);

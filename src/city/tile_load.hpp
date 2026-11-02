@@ -85,7 +85,7 @@ tile_load_destroy(TileLoadState* state);
 // existing command buffer. The entry becomes ready through its completion callback.
 TileMeshBvhEntry
 tile_load_mesh_upload(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx,
-                      Buffer<const render::TileVertex> vertices, Buffer<const U32> indices, U64 mesh_revision);
+                      Span<const render::TileVertex> vertices, Span<const U32> indices, U64 mesh_revision);
 g_internal PoolHandle
 tile_load_streaming_begin(TileLoadState* state, String8 tileset_url, Rng2F64 bounds, S64 tileset_ion_asset_id,
                           U64 cache_byte_size);

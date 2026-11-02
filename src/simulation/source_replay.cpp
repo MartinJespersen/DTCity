@@ -26,7 +26,7 @@ F64 simulation_queue_distance(F64 length, F64 display_length, F64 spacing, F64 t
     *limit = Max(0.0, distance - (display_length > 0 ? spacing * length / display_length : 0));
     return distance;
 }
-ReplayError SnapshotGenerator::apply_events(Buffer<const SimulationEvent> events) noexcept
+ReplayError SnapshotGenerator::apply_events(Span<const SimulationEvent> events) noexcept
 {
     if (this->error.failed) return this->error;
     for (const SimulationEvent& event : events)
@@ -161,12 +161,12 @@ ReplayError SnapshotGenerator::apply_events(Buffer<const SimulationEvent> events
     }
     return {};
 }
-Buffer<const EntityPose> SnapshotGenerator::evaluate(Arena* arena, F64 time) const noexcept
+Span<const EntityPose> SnapshotGenerator::evaluate(Arena* arena, F64 time) const noexcept
 {
     Assert(!this->error.failed);
     // Index temporary poses by active slot, preserving stable output order without
     // scanning historical vehicles or writing calculated positions to replay.
-    Buffer<EntityPose> poses = buffer_alloc<EntityPose>(arena, this->replay.active.size());
+    Span<EntityPose> poses = span_alloc<EntityPose>(arena, this->replay.active.size());
     for (U32 link_index : this->replay.occupied)
     {
         const NetworkLink& link = this->network->links[link_index - 1];

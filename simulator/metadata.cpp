@@ -12,7 +12,7 @@ static String8
 simulator_metadata_reply_from_directory(Arena* arena, String8 directory, F64 timestamp_start, F64 timestamp_end)
 {
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<SimulatorScenario> scenarios = simulator_scenarios_find(scratch.arena, directory);
+    Span<SimulatorScenario> scenarios = simulator_scenarios_find(scratch.arena, directory);
     (void)timestamp_start;
     (void)timestamp_end;
     yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);

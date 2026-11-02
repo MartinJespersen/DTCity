@@ -73,7 +73,7 @@ TEST_CASE("Frame rendering state needs no replay and retains no frame pointers")
     city::AgentVisualState visuals(2);
     {
         Allocator memory = Allocator::create();
-        auto poses = buffer_alloc<simulation::EntityPose>(memory.arena, 1);
+        auto poses = span_alloc<simulation::EntityPose>(memory.arena, 1);
         poses[0] = {{1, 2}, simulation::AgentType::Car, {1, 2, 3}, {0, 1, 0}};
         simulation::SimulationFrame frame = {4, 12, simulation::FrameAvailability::Ready, {poses.data, 1}};
         visuals.accept_frame(frame);

@@ -27,7 +27,7 @@ TEST_CASE("Arena creation sites capture the caller of both allocation overloads"
     defer(arena_release(samples));
 
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     for (U64 index = 0; index < 2; ++index)
     {
         U64 arena_id = IntFromPtr(index == 0 ? explicit_arena : default_arena);
@@ -49,7 +49,7 @@ TEST_CASE("The original arena allocation functions remain available for callback
     defer(arena_release(samples));
     U64 arena_id = IntFromPtr(arena);
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
     REQUIRE(row != rows.end());
     CHECK(row->source_file == nullptr);
@@ -75,7 +75,7 @@ TEST_CASE("Arena samples distinguish live bytes, commitment, and reservation")
         if (step == 2) arena_clear(arena);
         arena_clear(samples);
         debug_event_frame_end();
-        Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+        Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
         auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
         REQUIRE(row != rows.end());
         CHECK(std::string(row->name) == "test arena");
@@ -110,7 +110,7 @@ TEST_CASE("Arena samples group retained and reused chain blocks without base-pos
         }
         arena_clear(samples);
         debug_event_frame_end();
-        Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+        Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
         auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
         REQUIRE(row != rows.end());
         CHECK(std::string(row->name) == "chain owner");
@@ -135,7 +135,7 @@ TEST_CASE("Arena samples group retained and reused chain blocks without base-pos
 
     arena_release(arena);
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     CHECK(std::none_of(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; }));
 }
 
@@ -156,7 +156,7 @@ TEST_CASE("Released chain blocks and arenas created between samples disappear")
         arena_release(temporary);
     }
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
     REQUIRE(row != rows.end());
     CHECK(row->metrics.block_count == 1);
@@ -179,7 +179,7 @@ TEST_CASE("Allocator samples include destructor bytes and disjoint committed pag
     {
         if (step == 1) allocator.clear();
         debug_event_frame_end();
-        Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+        Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
         auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
         REQUIRE(row != rows.end());
         U64 destructor_used = allocator.arena->res - allocator.arena->destructor_pos;
@@ -218,7 +218,7 @@ TEST_CASE("Arena sampling does not read released mappings while workers allocate
     {
         arena_clear(samples);
         debug_event_frame_end();
-        Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+        Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
         for (DebugArenaSnapshot& row : rows)
         {
             CHECK(row.metrics.used <= row.metrics.committed);
@@ -228,7 +228,7 @@ TEST_CASE("Arena sampling does not read released mappings while workers allocate
     } while (completed.load(std::memory_order_acquire) != ArrayCount(workers));
     for (std::thread& worker : workers) worker.join();
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     for (DebugArenaSnapshot& row : rows) CHECK(std::string(row.name) != "concurrent arena");
 }
 
@@ -245,7 +245,7 @@ TEST_CASE("Arena samples remove destructor commitment when overlapping front pag
     REQUIRE(allocator.arena->cmt == params.reserve_size);
     allocator.clear();
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
     REQUIRE(row != rows.end());
     CHECK(row->metrics.used == ARENA_HEADER_SIZE);
@@ -263,7 +263,7 @@ TEST_CASE("Arena snapshots stay fixed until frame end and coalesce pending chang
     U64 arena_id = IntFromPtr(arena);
     Debug_SetName(arena, "before frame");
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> before = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> before = debug_arena_snapshot(samples);
     auto original = std::find_if(before.begin(), before.end(), [arena_id](auto& row) { return row.arena_id == arena_id; });
     REQUIRE(original != before.end());
     U64 original_used = original->metrics.used;
@@ -275,7 +275,7 @@ TEST_CASE("Arena snapshots stay fixed until frame end and coalesce pending chang
     for (U32 frame = 0; frame < 2; ++frame)
     {
         if (frame) debug_event_frame_end();
-        Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+        Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
         auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
         REQUIRE(row != rows.end());
         CHECK(row->metrics.used == (frame ? final_used : original_used));
@@ -285,10 +285,10 @@ TEST_CASE("Arena snapshots stay fixed until frame end and coalesce pending chang
     // Releasing the mapping cannot change or invalidate the completed frame.
     arena_release(arena);
     arena = 0;
-    Buffer<DebugArenaSnapshot> released = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> released = debug_arena_snapshot(samples);
     CHECK(std::any_of(released.begin(), released.end(), [arena_id](auto& row) { return row.arena_id == arena_id; }));
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> next = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> next = debug_arena_snapshot(samples);
     CHECK(std::none_of(next.begin(), next.end(), [arena_id](auto& row) { return row.arena_id == arena_id; }));
 }
 
@@ -315,7 +315,7 @@ TEST_CASE("Frame collection leaves an unfinished writer slot alone")
     defer(resume.release(); worker.join());
     writing.acquire();
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
     REQUIRE(row != rows.end());
     CHECK(std::string(row->name) == "completed");
@@ -349,7 +349,7 @@ TEST_CASE("Worker handoffs preserve complete names and the final update from an 
     {
         arena_clear(samples);
         debug_event_frame_end();
-        Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+        Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
         auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
         REQUIRE(row != rows.end());
         CHECK((std::string(row->name) == names[0] || std::string(row->name) == names[1]));
@@ -357,7 +357,7 @@ TEST_CASE("Worker handoffs preserve complete names and the final update from an 
         CHECK(row->metrics.committed <= row->metrics.reserved);
     } while (!completed.load(std::memory_order_acquire));
     debug_event_frame_end();
-    Buffer<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
+    Span<DebugArenaSnapshot> rows = debug_arena_snapshot(samples);
     auto row = std::find_if(rows.begin(), rows.end(), [arena_id](auto& item) { return item.arena_id == arena_id; });
     REQUIRE(row != rows.end());
     CHECK(std::string(row->name) == names[1]);

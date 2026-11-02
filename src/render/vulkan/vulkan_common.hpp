@@ -17,8 +17,8 @@ struct ImageSwapchainResource
 struct SwapChainSupportDetails
 {
     VkSurfaceCapabilitiesKHR capabilities;
-    Buffer<VkSurfaceFormatKHR> formats;
-    Buffer<VkPresentModeKHR> presentModes;
+    Span<VkSurfaceFormatKHR> formats;
+    Span<VkPresentModeKHR> presentModes;
 };
 
 struct SwapchainResources
@@ -35,19 +35,19 @@ struct SwapchainResources
     VkFormat color_format;
     ImageResource depth_image_resource;
     VkFormat depth_format;
-    Buffer<ImageSwapchainResource> image_resources;
+    Span<ImageSwapchainResource> image_resources;
 
     // object id location resource
     VkFormat object_id_image_format;
-    Buffer<ImageResource> object_id_image_resources;
-    Buffer<ImageResource> object_id_image_resolve_resources;
-    Buffer<B32> object_id_images_initialized;
+    Span<ImageResource> object_id_image_resources;
+    Span<ImageResource> object_id_image_resolve_resources;
+    Span<B32> object_id_images_initialized;
     BufferReadback object_id_buffer_readback[render::MAX_FRAMES_IN_FLIGHT];
 
     B32 shared_attachment_images_initialized;
 
     // Present wait semaphores are indexed by swapchain image, not frame.
-    Buffer<VkSemaphore> render_finished_semaphores;
+    Span<VkSemaphore> render_finished_semaphores;
 };
 
 struct QueueFamilyIndices
@@ -108,7 +108,7 @@ swapchain_create(Context* vk_ctx, SwapChainSupportDetails* swapchain_info, VkExt
 static ShaderModuleInfo
 shader_stage_from_spirv(Arena* arena, VkDevice device, VkShaderStageFlagBits flag, String8 path);
 static VkShaderModule
-shader_module_create(VkDevice device, Buffer<U8> buffer);
+shader_module_create(VkDevice device, Span<U8> buffer);
 
 static QueueFamilyIndices
 queue_family_indices_from_bit_fields(QueueFamilyIndexBits queueFamilyBits);
@@ -194,7 +194,7 @@ logical_device_create(Arena* arena, Context* vk_ctx);
 static VkExtent2D
 choose_swap_extent(Vec2U32 framebuffer_dim, const VkSurfaceCapabilitiesKHR& capabilities);
 
-static Buffer<String8>
+static Span<String8>
 required_extensions_get(Context* vk_ctx);
 
 static void
@@ -210,12 +210,12 @@ static bool
 check_validation_layer_support(Context* vk_ctx);
 
 static VkSurfaceFormatKHR
-choose_swap_surface_format(Buffer<VkSurfaceFormatKHR> availableFormats);
+choose_swap_surface_format(Span<VkSurfaceFormatKHR> availableFormats);
 
 static VkFormat
 supported_format(VkPhysicalDevice physical_device, VkFormat* candidates, U32 candidate_count, VkImageTiling tiling, VkFormatFeatureFlags features);
 static VkPresentModeKHR
-choose_swap_present_mode(Buffer<VkPresentModeKHR> availablePresentModes);
+choose_swap_present_mode(Span<VkPresentModeKHR> availablePresentModes);
 
 static void
 command_buffers_create(Context* vk_ctx);

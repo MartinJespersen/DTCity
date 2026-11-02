@@ -45,7 +45,7 @@ agent_model_render_info_create(render::ThreadWorkerCmdCtx* t_ctx, gltfw_Result& 
     AgentModelRenderInfo info = {};
 
     info.geometry = Array<render::AgentModelInfo>(glb_result.primitives.count);
-    info.texture_handles = Array<render::Handle>(glb_result.textures.size);
+    info.texture_handles = Array<render::Image>(glb_result.textures.size);
     Assert(info.texture_handles.size);
     Assert(info.geometry.size);
 
@@ -67,8 +67,8 @@ agent_model_render_info_create(render::ThreadWorkerCmdCtx* t_ctx, gltfw_Result& 
         Assert(node->tex_idx < info.texture_handles.size);
 
         // vertex and index extraction
-        Buffer<render::PrimitiveVertex> vertex_buffer =
-            buffer_alloc<render::PrimitiveVertex>(scratch.arena, node->vertices.size);
+        Span<render::PrimitiveVertex> vertex_buffer =
+            span_alloc<render::PrimitiveVertex>(scratch.arena, node->vertices.size);
         for (U64 vertex_idx = 0; vertex_idx < node->vertices.size; ++vertex_idx)
         {
             gltfw_Vertex3D& source = node->vertices.data[vertex_idx];
@@ -258,8 +258,8 @@ AgentSystem::update(AgentVisualState& simulation, ui::Camera* camera,
         {
             AgentModelRenderInfo* model_render_info = &models[agent_cfg_idx];
 
-            Buffer<render::Transform> transform_buffer =
-                buffer_from_chunk_list(draw::draw_frame_arena_get(), transform_lists[agent_cfg_idx]);
+            Span<render::Transform> transform_buffer =
+                span_from_chunk_list(draw::draw_frame_arena_get(), transform_lists[agent_cfg_idx]);
             render::BufferInfo instance_buffer_info =
                 render::BufferInfo(transform_buffer, render::BufferType_Vertex | render::BufferType_StorageBuffer);
 
@@ -291,10 +291,10 @@ AgentSystem::agent_draw(Array<render::AgentModelInfo>& meshes, render::BufferInf
 {
     draw::DrawFrame* frame = draw::draw_frame_get();
     Assert(instance_buffer_info->type_size == sizeof(render::Transform));
-    Buffer<render::Transform> transforms = {(render::Transform*)instance_buffer_info->buffer.data,
+    Span<render::Transform> transforms = {(render::Transform*)instance_buffer_info->buffer.data,
                                             instance_buffer_info->elem_count};
     Arena* frame_arena = draw::draw_frame_arena_get();
-    Buffer<render::Transform> frame_transforms = buffer_arena_copy(frame_arena, transforms);
+    Span<render::Transform> frame_transforms = span_arena_copy(frame_arena, transforms);
     for (render::AgentModelInfo& mesh : meshes)
     {
         if (!render::is_resource_loaded(mesh.lod_geometry.vertex_buffer_handle) ||
@@ -346,7 +346,7 @@ AgentSystem::height_update_async(AgentVisualState& simulation, cesium::TilesetRe
 
     // Results identify the original agent generation and streaming epoch. A single
     // outstanding request per agent prevents old batches from overwriting newer samples.
-    Buffer<TileHeightResult> results = buffer_alloc<TileHeightResult>(scratch.arena, capacity);
+    Span<TileHeightResult> results = span_alloc<TileHeightResult>(scratch.arena, capacity);
     U32 result_count = simulation.height_sampler->collect(results);
     // The published BVH and completed batches may precede the current draw list.
     // Build a direct handle lookup once so hidden/reused entries cannot apply a
@@ -357,7 +357,7 @@ AgentSystem::height_update_async(AgentVisualState& simulation, cesium::TilesetRe
             for (cesium::TileDrawBatch* batch = tile->batch_first; batch; batch = batch->next)
                 for (TileMeshBvhEntry& entry : batch->mesh_bvh_entries)
                     maximum_drawn_entry = Max(maximum_drawn_entry, entry.handle.idx);
-    Buffer<U32> drawn_generations = buffer_alloc<U32>(scratch.arena, (U64)maximum_drawn_entry + 1);
+    Span<U32> drawn_generations = span_alloc<U32>(scratch.arena, (U64)maximum_drawn_entry + 1);
     if (result_count)
         for (cesium::TileRenderResources* tile = renderer->tile_to_show_first; tile; tile = tile->render_next)
             for (cesium::TileDrawBatch* batch = tile->batch_first; batch; batch = batch->next)
@@ -381,8 +381,8 @@ AgentSystem::height_update_async(AgentVisualState& simulation, cesium::TilesetRe
     render::TileBvhResourceView view = {};
     if (!render::tile_bvh_resource_get(renderer->ready_tile_bvh, &view) || view.entry_count == 0)
         return;
-    Buffer<TileHeightQuery> queries = buffer_alloc<TileHeightQuery>(scratch.arena, capacity);
-    Buffer<AgentHeightRequest> requests = buffer_alloc<AgentHeightRequest>(scratch.arena, capacity);
+    Span<TileHeightQuery> queries = span_alloc<TileHeightQuery>(scratch.arena, capacity);
+    Span<AgentHeightRequest> requests = span_alloc<AgentHeightRequest>(scratch.arena, capacity);
     queries.size = 0;
     for (AgentVisual& visual : simulation.visuals)
     {

@@ -144,11 +144,11 @@ debug_arena_set_source(Arena* arena, const char* source_file, U32 source_line)
     _debug_arena_publish(record);
 }
 
-Buffer<DebugArenaSnapshot>
+Span<DebugArenaSnapshot>
 debug_arena_snapshot(Arena* arena)
 {
-    Buffer<DebugArenaSnapshot> completed = g_debug_table.arena_snapshots;
-    Buffer<DebugArenaSnapshot> result = buffer_alloc<DebugArenaSnapshot>(arena, completed.size);
+    Span<DebugArenaSnapshot> completed = g_debug_table.arena_snapshots;
+    Span<DebugArenaSnapshot> result = span_alloc<DebugArenaSnapshot>(arena, completed.size);
     if (completed.size) MemoryCopy(result.data, completed.data, completed.size * sizeof(DebugArenaSnapshot));
     return result;
 }
@@ -233,7 +233,7 @@ void
 debug_memory_snapshot_dump()
 {
     ScratchScope scratch = ScratchScope(&g_debug_table.frame_arena, 1);
-    Buffer<DebugArenaSnapshot> arenas = debug_arena_snapshot(scratch.arena);
+    Span<DebugArenaSnapshot> arenas = debug_arena_snapshot(scratch.arena);
     DebugArenaMetrics total = {};
     for (DebugArenaSnapshot& arena : arenas)
     {
@@ -259,7 +259,7 @@ debug_arena_window()
     if (ImGui::Begin("Arena Memory"))
     {
         ScratchScope scratch = ScratchScope(&g_debug_table.frame_arena, 1);
-        Buffer<DebugArenaSnapshot> arenas = debug_arena_snapshot(scratch.arena);
+        Span<DebugArenaSnapshot> arenas = debug_arena_snapshot(scratch.arena);
         qsort(arenas.data, arenas.size, sizeof(DebugArenaSnapshot), _debug_arena_compare_committed);
 
         DebugArenaMetrics total = {};
@@ -421,13 +421,13 @@ _debug_arena_publish(DebugArena* record)
     }
 }
 
-g_internal Buffer<DebugArenaSnapshot>
+g_internal Span<DebugArenaSnapshot>
 _debug_arena_aggregate(Arena* arena)
 {
     U64 block_count = 0;
     for (DebugArena* record = g_debug_table.debug_arena_first; record; record = record->next) ++block_count;
 
-    Buffer<DebugArenaSnapshot> result = buffer_alloc<DebugArenaSnapshot>(arena, block_count);
+    Span<DebugArenaSnapshot> result = span_alloc<DebugArenaSnapshot>(arena, block_count);
     U64 index = 0;
     for (DebugArena* record = g_debug_table.debug_arena_first; record; record = record->next)
     {

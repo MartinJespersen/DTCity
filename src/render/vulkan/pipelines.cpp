@@ -125,10 +125,10 @@ blend_3d_pipeline_create(String8 shader_path)
 
     String8 vert_path = CreatePathFromStrings(
         scratch.arena,
-        str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "colormap_blend_3d_vert.spv"}));
+        str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "colormap_blend_3d_vert.spv"}));
     String8 frag_path = CreatePathFromStrings(
         scratch.arena,
-        str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "colormap_blend_3d_frag.spv"}));
+        str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "colormap_blend_3d_frag.spv"}));
 
     ShaderModuleInfo vert_shader_stage_info =
         shader_stage_from_spirv(scratch.arena, vk_ctx->device, VK_SHADER_STAGE_VERTEX_BIT, vert_path);
@@ -270,7 +270,7 @@ blend_3d_pipeline_create(String8 shader_path)
 
 g_internal void
 blend_3d_bucket_add(BufferAllocation* vertex_buffer_allocation, BufferAllocation* index_buffer_allocation,
-                    render::Handle texture_handle, render::Handle colormap_handle,
+                    render::Image texture_handle, render::Image colormap_handle,
                     render::MappedHandle<void> camera_handle)
 {
     Context* vk_ctx = ctx_get();
@@ -327,13 +327,13 @@ blend_3d_rendering()
     VkDeviceSize offsets[] = {0};
     for (Blend3DNode* node = render_frame->blend_3d_list.first; node; node = node->next)
     {
-        render::Handle camera_handle = node->camera_handle.buffer[vk_ctx->current_frame].handle;
+        render::Buffer camera_handle = node->camera_handle.buffer[vk_ctx->current_frame].handle;
         render::AssetItem<BufferHandle>* camera_buffer_handle = asset_manager_buffer_item_get(camera_handle);
         AssertAlways(camera_buffer_handle);
         BufferHandle* camera_buffer = &camera_buffer_handle->item;
 
         VkDescriptorBufferInfo camera_buffer_info{};
-        camera_buffer_info.buffer = camera_buffer->buffer_alloc.buffer;
+        camera_buffer_info.buffer = camera_buffer->span_alloc.buffer;
         camera_buffer_info.offset = 0;
         camera_buffer_info.range = VK_WHOLE_SIZE;
 
@@ -366,9 +366,9 @@ primitive_pipeline_create(String8 shader_path)
     ScratchScope scratch = ScratchScope(0, 0);
 
     String8 vert_path = CreatePathFromStrings(
-        scratch.arena, str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "primitive_vert.spv"}));
+        scratch.arena, str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "primitive_vert.spv"}));
     String8 frag_path = CreatePathFromStrings(
-        scratch.arena, str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "primitive_frag.spv"}));
+        scratch.arena, str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "primitive_frag.spv"}));
 
     ShaderModuleInfo vert_shader_stage_info =
         shader_stage_from_spirv(scratch.arena, vk_ctx->device, VK_SHADER_STAGE_VERTEX_BIT, vert_path);
@@ -509,7 +509,7 @@ primitive_pipeline_create(String8 shader_path)
 }
 
 g_internal void
-primitive_rendering(Buffer<render::PrimitiveInstance> primitive_instances,
+primitive_rendering(Span<render::PrimitiveInstance> primitive_instances,
                     render::MappedHandle<void> mapped_camera_handle)
 {
     if (primitive_instances.size == 0)
@@ -551,16 +551,16 @@ primitive_rendering(Buffer<render::PrimitiveInstance> primitive_instances,
     U64 instance_buffer_byte_count = instance_location_count * sizeof(glm::vec3);
     AssertAlways(instance_buffer_byte_count <= max_U32);
     U32 current_frame = vk_ctx->current_frame;
-    render::Handle instance_buffer_handle =
+    render::Buffer instance_buffer_handle =
         buffer_alloc_create_or_resize((U32)instance_buffer_byte_count, vk_ctx->primitive_instance_buffer[current_frame],
                                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     vk_ctx->primitive_instance_buffer[current_frame] = instance_buffer_handle;
 
     render::AssetItem<BufferHandle>* instance_buffer_asset = asset_manager_buffer_item_get(instance_buffer_handle);
     AssertAlways(instance_buffer_asset);
-    BufferAllocation* instance_buffer_alloc = &instance_buffer_asset->item.buffer_alloc;
+    BufferAllocation* instance_buffer_alloc = &instance_buffer_asset->item.span_alloc;
 
-    render::Handle camera_handle = mapped_camera_handle.buffer[current_frame].handle;
+    render::Buffer camera_handle = mapped_camera_handle.buffer[current_frame].handle;
     if (!asset_manager_handles_loaded_check({camera_handle}))
     {
         return;
@@ -571,7 +571,7 @@ primitive_rendering(Buffer<render::PrimitiveInstance> primitive_instances,
     BufferHandle* camera_buffer = &camera_buffer_handle->item;
 
     VkDescriptorBufferInfo camera_buffer_info{};
-    camera_buffer_info.buffer = camera_buffer->buffer_alloc.buffer;
+    camera_buffer_info.buffer = camera_buffer->span_alloc.buffer;
     camera_buffer_info.offset = 0;
     camera_buffer_info.range = VK_WHOLE_SIZE;
 
@@ -601,13 +601,13 @@ primitive_rendering(Buffer<render::PrimitiveInstance> primitive_instances,
                 vk_ctx->asset_manager->allocator, primitive_instance.locations.data, instance_buffer_alloc->allocation,
                 instance_buffer_offset, location_buffer_byte_count));
 
-            VkBuffer vertex_buffers[] = {instance_buffer_alloc->buffer, vertex_buffer_asset->item.buffer_alloc.buffer};
+            VkBuffer vertex_buffers[] = {instance_buffer_alloc->buffer, vertex_buffer_asset->item.span_alloc.buffer};
             VkDeviceSize vertex_offsets[] = {instance_buffer_offset, 0};
             shader::PrimitivePushConstants constants = {primitive_instance.scale_factor};
             vkCmdPushConstants(cmd_buffer, pipeline->pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(constants),
                                &constants);
             vkCmdBindVertexBuffers(cmd_buffer, 0, ArrayCount(vertex_buffers), vertex_buffers, vertex_offsets);
-            vkCmdBindIndexBuffer(cmd_buffer, index_buffer_asset->item.buffer_alloc.buffer, 0, VK_INDEX_TYPE_UINT16);
+            vkCmdBindIndexBuffer(cmd_buffer, index_buffer_asset->item.span_alloc.buffer, 0, VK_INDEX_TYPE_UINT16);
             Assert(primitive_instance.locations.size <= max_U32);
             vkCmdDrawIndexed(cmd_buffer, index_buffer_asset->item.elem_count, (U32)primitive_instance.locations.size, 0,
                              0, 0);
@@ -791,7 +791,7 @@ model_instance_pipeline_create(String8 shader_path)
 }
 
 g_internal void
-model_instance_rendering(Buffer<ModelIndirectBatch> batches)
+model_instance_rendering(Span<ModelIndirectBatch> batches)
 {
     Context* vk_ctx = ctx_get();
     VkCommandBuffer cmd = vk_ctx->command_buffers.data[vk_ctx->current_frame];
@@ -843,7 +843,7 @@ model_instance_rendering(Buffer<ModelIndirectBatch> batches)
 }
 
 g_internal void
-model_instance_mesh_rendering(Buffer<render::AgentMeshInstanceBatch> mesh_batches, render::MappedHandle<void> mapped_camera_handle)
+model_instance_mesh_rendering(Span<render::AgentMeshInstanceBatch> mesh_batches, render::MappedHandle<void> mapped_camera_handle)
 {
     Context* vk_ctx = ctx_get();
     if (!vk_ctx->mesh_shading_enabled || mesh_batches.size == 0)
@@ -888,16 +888,16 @@ model_instance_mesh_rendering(Buffer<render::AgentMeshInstanceBatch> mesh_batche
     U64 instance_buffer_byte_count = instance_count * sizeof(render::Transform);
     Assert(instance_buffer_byte_count <= max_U32);
     U32 current_frame = vk_ctx->current_frame;
-    render::Handle instance_buffer_handle =
+    render::Buffer instance_buffer_handle =
         buffer_alloc_create_or_resize((U32)instance_buffer_byte_count, vk_ctx->mesh_instance_buffer[current_frame],
                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     vk_ctx->mesh_instance_buffer[current_frame] = instance_buffer_handle;
 
     render::AssetItem<BufferHandle>* instance_buffer_asset = asset_manager_buffer_item_get(instance_buffer_handle);
     Assert(instance_buffer_asset);
-    BufferAllocation* instance_buffer_alloc = &instance_buffer_asset->item.buffer_alloc;
+    BufferAllocation* instance_buffer_alloc = &instance_buffer_asset->item.span_alloc;
 
-    render::Handle camera_handle = mapped_camera_handle.buffer[current_frame].handle;
+    render::Buffer camera_handle = mapped_camera_handle.buffer[current_frame].handle;
     if (!asset_manager_handles_loaded_check({camera_handle}))
     {
         return;
@@ -908,7 +908,7 @@ model_instance_mesh_rendering(Buffer<render::AgentMeshInstanceBatch> mesh_batche
     BufferHandle* camera_buffer = &camera_buffer_handle->item;
 
     VkDescriptorBufferInfo camera_buffer_info{};
-    camera_buffer_info.buffer = camera_buffer->buffer_alloc.buffer;
+    camera_buffer_info.buffer = camera_buffer->span_alloc.buffer;
     camera_buffer_info.offset = 0;
     camera_buffer_info.range = VK_WHOLE_SIZE;
 
@@ -942,8 +942,8 @@ model_instance_mesh_rendering(Buffer<render::AgentMeshInstanceBatch> mesh_batche
             Assert(vertex_buffer_asset->item.item_byte_size == sizeof(render::PrimitiveVertex));
             VkDescriptorBufferInfo buffer_infos[] = {
                 camera_buffer_info,
-                {.buffer = vertex_buffer_asset->item.buffer_alloc.buffer, .offset = 0, .range = VK_WHOLE_SIZE},
-                {.buffer = index_buffer_asset->item.buffer_alloc.buffer, .offset = 0, .range = VK_WHOLE_SIZE},
+                {.buffer = vertex_buffer_asset->item.span_alloc.buffer, .offset = 0, .range = VK_WHOLE_SIZE},
+                {.buffer = index_buffer_asset->item.span_alloc.buffer, .offset = 0, .range = VK_WHOLE_SIZE},
                 {.buffer = instance_buffer_alloc->buffer, .offset = 0, .range = VK_WHOLE_SIZE},
             };
             VkWriteDescriptorSet writes[4] = {};
@@ -1011,9 +1011,9 @@ line_pipeline_create(Context* vk_ctx, String8 shader_path)
     ScratchScope scratch = ScratchScope(&vk_ctx->arena, 1);
 
     String8 vert_path = CreatePathFromStrings(
-        scratch.arena, str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "line_vert.spv"}));
+        scratch.arena, str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "line_vert.spv"}));
     String8 frag_path = CreatePathFromStrings(
-        scratch.arena, str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "line_frag.spv"}));
+        scratch.arena, str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", "line_frag.spv"}));
 
     ShaderModuleInfo vert_shader_stage_info =
         shader_stage_from_spirv(scratch.arena, vk_ctx->device, VK_SHADER_STAGE_VERTEX_BIT, vert_path);
@@ -1125,7 +1125,7 @@ line_pipeline_create(Context* vk_ctx, String8 shader_path)
 
 // Line rendering
 g_internal void
-lines_render(Buffer<render::LineVertex> line_vertices, render::MappedHandle<void> mapped_camera_handle)
+lines_render(Span<render::LineVertex> line_vertices, render::MappedHandle<void> mapped_camera_handle)
 {
     Context* vk_ctx = ctx_get();
     VkCommandBuffer cmd_buffer = vk_ctx->command_buffers.data[vk_ctx->current_frame];
@@ -1158,15 +1158,15 @@ lines_render(Buffer<render::LineVertex> line_vertices, render::MappedHandle<void
     VkBool32 color_write_enables[] = {VK_TRUE, VK_FALSE};
     cmd_set_color_write_enable_ext(cmd_buffer, ArrayCount(color_write_enables), color_write_enables);
     U32 current_frame = vk_ctx->current_frame;
-    render::Handle line_buffer_handle = buffer_alloc_create_or_resize(
+    render::Buffer line_buffer_handle = buffer_alloc_create_or_resize(
         (U32)line_buffer_byte_count, vk_ctx->line_buffer_handle[current_frame], VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     vk_ctx->line_buffer_handle[current_frame] = line_buffer_handle;
 
     render::AssetItem<BufferHandle>* line_buffer_asset = asset_manager_buffer_item_get(line_buffer_handle);
     AssertAlways(line_buffer_asset);
-    BufferAllocation* buffer_alloc = &line_buffer_asset->item.buffer_alloc;
+    BufferAllocation* span_alloc = &line_buffer_asset->item.span_alloc;
 
-    render::Handle camera_handle = mapped_camera_handle.buffer[vk_ctx->current_frame].handle;
+    render::Buffer camera_handle = mapped_camera_handle.buffer[vk_ctx->current_frame].handle;
     if (asset_manager_handles_loaded_check({camera_handle}))
     {
         render::AssetItem<BufferHandle>* camera_buffer_handle = asset_manager_buffer_item_get(camera_handle);
@@ -1174,7 +1174,7 @@ lines_render(Buffer<render::LineVertex> line_vertices, render::MappedHandle<void
         BufferHandle* camera_buffer = &camera_buffer_handle->item;
 
         VkDescriptorBufferInfo camera_buffer_info{};
-        camera_buffer_info.buffer = camera_buffer->buffer_alloc.buffer;
+        camera_buffer_info.buffer = camera_buffer->span_alloc.buffer;
         camera_buffer_info.offset = 0;
         camera_buffer_info.range = VK_WHOLE_SIZE;
 
@@ -1187,9 +1187,9 @@ lines_render(Buffer<render::LineVertex> line_vertices, render::MappedHandle<void
         };
 
         VK_CHECK_RESULT(vmaCopyMemoryToAllocation(vk_ctx->asset_manager->allocator, line_vertices.data,
-                                                  buffer_alloc->allocation, 0, line_buffer_byte_count));
+                                                  span_alloc->allocation, 0, line_buffer_byte_count));
 
-        VkBuffer vertex_buffers[] = {buffer_alloc->buffer};
+        VkBuffer vertex_buffers[] = {span_alloc->buffer};
         VkDeviceSize vertex_offsets[] = {0};
         cmd_push_descriptor_set_khr(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline_layout, 0,
                                     ArrayCount(push_writes), push_writes);
@@ -1198,17 +1198,17 @@ lines_render(Buffer<render::LineVertex> line_vertices, render::MappedHandle<void
     }
 }
 
-g_internal Buffer<ModelIndirectBatch>
-_vulkan_model_compute_prepare(Buffer<render::AgentMeshInstanceBatch> mesh_batches,
+g_internal Span<ModelIndirectBatch>
+_vulkan_model_compute_prepare(Span<render::AgentMeshInstanceBatch> mesh_batches,
                               render::MappedHandle<void> mapped_camera_handle)
 {
     Context* vk_ctx = ctx_get();
-    Buffer<ModelIndirectBatch> batches = {};
+    Span<ModelIndirectBatch> batches = {};
     if (vk_ctx->mesh_shading_enabled || mesh_batches.size == 0)
         return batches;
 
     U32 frame = vk_ctx->current_frame;
-    render::Handle camera_handle = mapped_camera_handle.buffer[frame].handle;
+    render::Buffer camera_handle = mapped_camera_handle.buffer[frame].handle;
     if (!asset_manager_handles_loaded_check({camera_handle}))
         return batches;
 
@@ -1226,10 +1226,10 @@ _vulkan_model_compute_prepare(Buffer<render::AgentMeshInstanceBatch> mesh_batche
     vk_ctx->model_indirect_buffer[frame] = buffer_alloc_create_or_resize(
         (U32)(instance_count * sizeof(VkDrawIndexedIndirectCommand)), vk_ctx->model_indirect_buffer[frame],
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
-    BufferAllocation* transforms = &asset_manager_buffer_item_get(vk_ctx->mesh_instance_buffer[frame])->item.buffer_alloc;
-    BufferAllocation* indirect = &asset_manager_buffer_item_get(vk_ctx->model_indirect_buffer[frame])->item.buffer_alloc;
-    BufferAllocation* camera = &asset_manager_buffer_item_get(camera_handle)->item.buffer_alloc;
-    batches = buffer_alloc<ModelIndirectBatch>(vk_ctx->render_frame_arena, mesh_batches.size);
+    BufferAllocation* transforms = &asset_manager_buffer_item_get(vk_ctx->mesh_instance_buffer[frame])->item.span_alloc;
+    BufferAllocation* indirect = &asset_manager_buffer_item_get(vk_ctx->model_indirect_buffer[frame])->item.span_alloc;
+    BufferAllocation* camera = &asset_manager_buffer_item_get(camera_handle)->item.span_alloc;
+    batches = span_alloc<ModelIndirectBatch>(vk_ctx->render_frame_arena, mesh_batches.size);
     batches.size = 0;
 
     VkCommandBuffer cmd = vk_ctx->command_buffers.data[frame];
@@ -1248,8 +1248,8 @@ _vulkan_model_compute_prepare(Buffer<render::AgentMeshInstanceBatch> mesh_batche
         ModelIndirectBatch* batch = &batches.data[batches.size++];
         *batch = {};
         batch->buffers[0] = {camera->buffer, 0, VK_WHOLE_SIZE};
-        batch->buffers[1] = {asset_manager_buffer_item_get(geometry.vertex_buffer_handle)->item.buffer_alloc.buffer, 0, VK_WHOLE_SIZE};
-        batch->buffers[2] = {asset_manager_buffer_item_get(geometry.lod_buffer_handle)->item.buffer_alloc.buffer, 0, VK_WHOLE_SIZE};
+        batch->buffers[1] = {asset_manager_buffer_item_get(geometry.vertex_buffer_handle)->item.span_alloc.buffer, 0, VK_WHOLE_SIZE};
+        batch->buffers[2] = {asset_manager_buffer_item_get(geometry.lod_buffer_handle)->item.span_alloc.buffer, 0, VK_WHOLE_SIZE};
         batch->buffers[3] = {transforms->buffer, 0, VK_WHOLE_SIZE};
         batch->buffers[4] = {indirect->buffer, 0, VK_WHOLE_SIZE};
         batch->constants.transform_offset = transform_offset;
@@ -1311,14 +1311,14 @@ _vulkan_model_compute_prepare(Buffer<render::AgentMeshInstanceBatch> mesh_batche
 
 g_internal Pipeline
 _vulkan_tile_pipeline_create(Context* vk_ctx, String8 shader_path, const char* vert_file, const char* frag_file,
-                              Buffer<VkVertexInputAttributeDescription> attributes)
+                              Span<VkVertexInputAttributeDescription> attributes)
 {
     ScratchScope scratch = ScratchScope(&vk_ctx->arena, 1);
 
     String8 vert_path = CreatePathFromStrings(
-        scratch.arena, str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", vert_file}));
+        scratch.arena, str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", vert_file}));
     String8 frag_path = CreatePathFromStrings(
-        scratch.arena, str8_buffer_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", frag_file}));
+        scratch.arena, str8_span_from_c_string(scratch.arena, {(char*)shader_path.str, "bin", frag_file}));
 
     ShaderModuleInfo vert_shader_stage_info =
         shader_stage_from_spirv(scratch.arena, vk_ctx->device, VK_SHADER_STAGE_VERTEX_BIT, vert_path);
@@ -1483,13 +1483,13 @@ _vulkan_tile_render_begin(Context* vk_ctx, VkCommandBuffer cmd_buffer, Pipeline*
     scissor.extent = swapchain_extent;
     vkCmdSetScissor(cmd_buffer, 0, 1, &scissor);
 
-    render::Handle camera_handle = mapped_camera_handle.buffer[vk_ctx->current_frame].handle;
+    render::Buffer camera_handle = mapped_camera_handle.buffer[vk_ctx->current_frame].handle;
     render::AssetItem<BufferHandle>* camera_buffer_handle = asset_manager_buffer_item_get(camera_handle);
     Assert(camera_buffer_handle);
     BufferHandle* camera_buffer = &camera_buffer_handle->item;
 
     VkDescriptorBufferInfo camera_buffer_info{};
-    camera_buffer_info.buffer = camera_buffer->buffer_alloc.buffer;
+    camera_buffer_info.buffer = camera_buffer->span_alloc.buffer;
     camera_buffer_info.offset = 0;
     camera_buffer_info.range = VK_WHOLE_SIZE;
 

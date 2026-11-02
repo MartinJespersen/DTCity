@@ -9,7 +9,7 @@ struct TilePipelineNode
 {
     TilePipelineNode* next;
     render::TilePipelineData pipeline_input;
-    render::Handle colormap_handle;
+    render::Image colormap_handle;
 };
 
 struct TilePipelineList
@@ -49,7 +49,7 @@ template <typename T>
 struct MappedHandle
 {
     T* data;
-    render::Handle handle;
+    render::Buffer handle;
 };
 
 struct DrawFrame

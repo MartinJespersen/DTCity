@@ -394,10 +394,10 @@ void SimulationClientTestAccess::setup_transport(SimulationClient& client, async
     client.pool = pool;
     client.settings.server_url.assign((char*)url.str, url.size);
 }
-void SimulationClientTestAccess::queue(SimulationClient& client, Buffer<const SimulationEvent> events, F64 covered_until) noexcept
+void SimulationClientTestAccess::queue(SimulationClient& client, Span<const SimulationEvent> events, F64 covered_until) noexcept
 {
     auto batch = std::make_unique<EventBatch>();
-    batch->events = buffer_alloc<SimulationEvent>(batch->allocator.arena, events.size);
+    batch->events = span_alloc<SimulationEvent>(batch->allocator.arena, events.size);
     for (U64 i = 0; i < events.size; ++i) batch->events[i] = events[i];
     if (client.pending) client.future = std::move(batch);
     else client.pending = std::move(batch);

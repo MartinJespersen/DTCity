@@ -22,15 +22,15 @@ struct Road
     Allocator allocator;
     simulation::NetworkGeometrySnapshot network;
     U64 object_id_base = {};
-    Buffer<U32> link_counts = {};
+    Span<U32> link_counts = {};
     render::MappedHandle<shader::LinkAgentCount> link_agent_count_buffer = {};
     // Private until publication; the tile loader then owns the BVH arena lifetime.
     RoadBvh pending_bvh = {};
     PoolHandle bvh_handle = {};
     RoadOverlayOption overlay_option_cur = {};
     bool ready = {};
-    render::Handle colormap_handle = {};
-    render::Handle segment_buffer_handle = {};
+    render::Buffer colormap_handle = {};
+    render::Buffer segment_buffer_handle = {};
 
     Road() noexcept;
     Road(Road&& other) noexcept;
@@ -86,19 +86,19 @@ g_internal void
 _road_build_cpu(Arena* arena, Road* road, const RoadBuildInput& input);
 g_internal void
 _road_upload(Road* road);
-g_internal Buffer<RoadSegmentCorners>
+g_internal Span<RoadSegmentCorners>
 _road_corners_build(Arena* arena, const simulation::NetworkGeometryView& network,
                     F32 default_road_width, const glm::dmat4& ecef_to_local, U64 object_id_base) noexcept;
 g_internal void
-_road_quick_select(Buffer<BoundingBox> center_buffer, U32 split_axis, U32 start_idx, U32 end_idx, U32 k);
+_road_quick_select(Span<BoundingBox> center_buffer, U32 split_axis, U32 start_idx, U32 end_idx, U32 k);
 g_internal Rng2F32
 _road_bounds_union(Rng2F32 a, Rng2F32 b);
 g_internal Rng2F32
 _road_bounds_union(Rng2F32 rng, Vec2F32 vec);
 g_internal Rng2F32
-_road_bounds_union(Buffer<BoundingBox> center_buffer, U32 start_idx, U32 end_idx);
+_road_bounds_union(Span<BoundingBox> center_buffer, U32 start_idx, U32 end_idx);
 g_internal Axis2
-_road_split_axis_find(Buffer<BoundingBox> bb_buffer, U32 start_idx, U32 end_idx);
+_road_split_axis_find(Span<BoundingBox> bb_buffer, U32 start_idx, U32 end_idx);
 g_internal void
-_road_bvh_create(RoadBvh* bvh, Buffer<RoadSegmentCorners> road_segment_buffer, U32 leaf_bb_max);
+_road_bvh_create(RoadBvh* bvh, Span<RoadSegmentCorners> road_segment_buffer, U32 leaf_bb_max);
 } // namespace city

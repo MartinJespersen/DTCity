@@ -20,8 +20,8 @@ namespace render
 {
 
 TileBvhHandle
-tile_bvh_resource_create(Buffer<const Rng3F32> bounds, Buffer<const TileBvhGpuEntry> entries,
-                         Buffer<const TileBvhMeshBuffers> meshes)
+tile_bvh_resource_create(Span<const Rng3F32> bounds, Span<const TileBvhGpuEntry> entries,
+                         Span<const TileBvhMeshBuffers> meshes)
 {
     Assert(bounds.size == entries.size && entries.size == meshes.size);
     Assert(meshes.size <= max_U32);
@@ -78,8 +78,8 @@ tile_bvh_resource_create(Buffer<const Rng3F32> bounds, Buffer<const TileBvhGpuEn
     ThreadWorkerCmdCtx* thread_ctx = thread_ctx_create();
     vulkan::TileBvhUpload* upload = PushStruct(thread_ctx->arena, vulkan::TileBvhUpload);
     upload->resource = resource;
-    upload->bounds = buffer_alloc<Rng3F32>(thread_ctx->arena, bounds.size);
-    upload->entries = buffer_alloc<TileBvhGpuEntry>(thread_ctx->arena, entries.size);
+    upload->bounds = span_alloc<Rng3F32>(thread_ctx->arena, bounds.size);
+    upload->entries = span_alloc<TileBvhGpuEntry>(thread_ctx->arena, entries.size);
     MemoryCopy(upload->bounds.data, bounds.data, sizeof(Rng3F32) * bounds.size);
     MemoryCopy(upload->entries.data, entries.data, sizeof(TileBvhGpuEntry) * entries.size);
     thread_ctx->user_data = upload;
@@ -174,20 +174,20 @@ _tile_bvh_build_worker(async::ThreadInfo info, async::WorkerData data)
     auto* upload = static_cast<TileBvhUpload*>(thread_ctx->user_data);
     render::TileBvhBuild tree = render::tile_bvh_nodes_build(
         thread_ctx->arena, {upload->bounds.data, upload->bounds.size}, 4);
-    Buffer<render::TileBvhGpuEntry> ordered_entries =
-        buffer_alloc<render::TileBvhGpuEntry>(thread_ctx->arena, upload->entries.size);
+    Span<render::TileBvhGpuEntry> ordered_entries =
+        span_alloc<render::TileBvhGpuEntry>(thread_ctx->arena, upload->entries.size);
     for (U32 index = 0; index < ordered_entries.size; ++index)
         ordered_entries.data[index] = upload->entries.data[tree.item_indices.data[index]];
     // Entry indices address the original mesh order, independently of BVH sorting.
-    Buffer<shader::TileBvhGpuMeshAddresses> addresses =
-        buffer_alloc<shader::TileBvhGpuMeshAddresses>(thread_ctx->arena, upload->entries.size);
+    Span<shader::TileBvhGpuMeshAddresses> addresses =
+        span_alloc<shader::TileBvhGpuMeshAddresses>(thread_ctx->arena, upload->entries.size);
     for (U32 index = 0; index < addresses.size; ++index)
     {
         const render::TileBvhMeshBuffers& mesh = upload->resource->meshes.data[index];
         addresses.data[index] = {
-            asset_manager_buffer_item_get(mesh.mesh.vertex_buffer_handle)->item.buffer_alloc.device_address,
-            asset_manager_buffer_item_get(mesh.mesh.index_buffer_handle)->item.buffer_alloc.device_address,
-            asset_manager_buffer_item_get(mesh.triangle_bvh)->item.buffer_alloc.device_address, 0};
+            asset_manager_buffer_item_get(mesh.mesh.vertex_buffer_handle)->item.span_alloc.device_address,
+            asset_manager_buffer_item_get(mesh.mesh.index_buffer_handle)->item.span_alloc.device_address,
+            asset_manager_buffer_item_get(mesh.triangle_bvh)->item.span_alloc.device_address, 0};
     }
 
     render::thread_cmd_buffer_record(thread_ctx);

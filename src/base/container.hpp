@@ -82,7 +82,7 @@ struct Array
 };
 
 template <typename T>
-struct Buffer
+struct Span
 {
     T* data;
     U64 size;
@@ -107,45 +107,33 @@ struct Buffer
 };
 
 template <typename T>
-Buffer<T>
-buffer_alloc(Allocator* allocator, U64 count);
+Span<T>
+span_alloc(Arena* arena, U64 count);
 template <typename T>
-Buffer<T>
-buffer_alloc(Arena* arena, U64 count);
-template <typename T>
-Buffer<T>
-buffer_from_arr(Arena* arena, T* arr, U64 size);
+Span<T>
+span_from_arr(Arena* arena, T* arr, U64 size);
 template <typename T>
 void
-buffer_copy(Buffer<T> dst, Buffer<T> src, U64 element_count_to_copy);
+span_copy(Span<T> dst, Span<T> src, U64 dst_offset, U64 src_offset, U64 size);
 template <typename T>
-void
-buffer_copy(Buffer<T> dst, Buffer<T> src, U64 dst_offset, U64 src_offset, U64 size);
-template <typename T>
-void
-BufferItemRemove(Buffer<T>* in_out_buffer, U32 index);
-template <typename T>
-Buffer<T>
-buffer_arena_copy(Arena* arena, Buffer<T> buffer);
-template <typename T>
-Buffer<T>
-buffer_concat(Arena* arena, Buffer<T> a, Buffer<T> b);
-Buffer<String8>
-str8_buffer_from_c_string(Arena* arena, std::initializer_list<const char*> strings);
+Span<T>
+span_arena_copy(Arena* arena, Span<T> buffer);
+Span<String8>
+str8_span_from_c_string(Arena* arena, std::initializer_list<const char*> strings);
 String8
 str8_path_from_str8_list(Arena* arena, std::initializer_list<String8> strings);
 String8
-CreatePathFromStrings(Arena* arena, Buffer<String8> path_elements);
+CreatePathFromStrings(Arena* arena, Span<String8> path_elements);
 
 ////////////////////////////////////////////////////////
 namespace io
 {
-Buffer<U8>
+Span<U8>
 file_read(Arena* arena, String8 filename);
 }
 
 char**
-c_str_arr_from_str8_buffer(Arena* arena, Buffer<String8> buffer);
+c_str_arr_from_str8_span(Arena* arena, Span<String8> buffer);
 
 // ~mgj: ChunkList
 template <typename T>
@@ -244,7 +232,7 @@ chunk_item_create(Arena* arena, ChunkList<T>* list);
 
 template <typename T>
 void
-chunk_list_from_buffer_append(Arena* arena, ChunkList<T>* list, const Buffer<T>& buffer);
+chunk_list_from_span_append(Arena* arena, ChunkList<T>* list, const Span<T>& buffer);
 template <typename T>
 void
 chunk_list_empty(ChunkList<T>* list);
@@ -261,11 +249,11 @@ template <typename T>
 T*
 chunk_list_get_next(Arena* arena, ChunkList<T>* list);
 template <typename T>
-Buffer<T>
-buffer_from_chunk_list(Arena* arena, ChunkList<T>* list);
+Span<T>
+span_from_chunk_list(Arena* arena, ChunkList<T>* list);
 template <typename T>
-Buffer<T>
-buffer_from_chunk_list_append(Buffer<T> buffer, U32 buffer_offset, ChunkList<T>* list);
+Span<T>
+span_from_chunk_list_append(Span<T> buffer, U32 buffer_offset, ChunkList<T>* list);
 
 String8
 str8_from_chunk_list(Arena* arena, ChunkList<U8>* list);

@@ -62,7 +62,7 @@ struct RenderFrame
 struct MappedHandle
 {
     void* data;
-    render::Handle handle;
+    render::Buffer handle;
 };
 
 struct MappedHandleTransfer
@@ -92,8 +92,8 @@ struct Context
     Arena* arena;
     U32 render_thread_id;
 
-    Buffer<String8> validation_layers;
-    Buffer<String8> device_extensions;
+    Span<String8> validation_layers;
+    Span<String8> device_extensions;
 
     VkInstance instance;
     VkDebugUtilsMessengerEXT debug_messenger;
@@ -107,7 +107,7 @@ struct Context
     VkQueue present_queue;
 
     VkCommandPool command_pool;
-    Buffer<VkCommandBuffer> command_buffers;
+    Span<VkCommandBuffer> command_buffers;
 
     U64 current_frame;
 
@@ -130,11 +130,11 @@ struct Context
     VkDescriptorSet bindless_descriptor_set;
 
     // ~mgj: Null texture used to clear freed bindless descriptor slots
-    render::Handle null_texture_handle;
+    render::Image null_texture_handle;
 
     // Valid fallback for storage-buffer descriptors when their optional
     // resource is unavailable.
-    render::Handle dummy_storage_buffer_handle;
+    render::Buffer dummy_storage_buffer_handle;
 
     // ~mgj: Asset Streaming
     AssetManager* asset_manager;
@@ -144,7 +144,7 @@ struct Context
 
     // sync objects
     TimelineSemaphore in_flight_fence_sem;
-    Buffer<VkSemaphore> image_available_semaphores;
+    Span<VkSemaphore> image_available_semaphores;
 
     // ~mgj: Rendering
     Arena* render_frame_arena;
@@ -166,11 +166,11 @@ struct Context
     VkDescriptorSetLayout storage_buffer_descriptor_set_layout;
     VkDescriptorSetLayout car_height_calculate_descriptor_set_layout;
 
-    render::Handle model_3D_instance_buffer[render::MAX_FRAMES_IN_FLIGHT];
-    render::Handle primitive_instance_buffer[render::MAX_FRAMES_IN_FLIGHT];
-    render::Handle mesh_instance_buffer[render::MAX_FRAMES_IN_FLIGHT];
-    render::Handle model_indirect_buffer[render::MAX_FRAMES_IN_FLIGHT];
-    render::Handle line_buffer_handle[render::MAX_FRAMES_IN_FLIGHT];
+    render::Buffer model_3D_instance_buffer[render::MAX_FRAMES_IN_FLIGHT];
+    render::Buffer primitive_instance_buffer[render::MAX_FRAMES_IN_FLIGHT];
+    render::Buffer mesh_instance_buffer[render::MAX_FRAMES_IN_FLIGHT];
+    render::Buffer model_indirect_buffer[render::MAX_FRAMES_IN_FLIGHT];
+    render::Buffer line_buffer_handle[render::MAX_FRAMES_IN_FLIGHT];
 
     VkPhysicalDeviceMeshShaderPropertiesEXT mesh_shader_properties;
     PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks_ext;
@@ -213,7 +213,7 @@ static void
 camera_descriptor_set_layout_create(Context* vk_ctx);
 // ~mgj: Building
 static void
-blend_3d_bucket_add(BufferAllocation* vertex_buffer_allocation, BufferAllocation* index_buffer_allocation, render::Handle texture_handle, render::Handle colormap_handle,
+blend_3d_bucket_add(BufferAllocation* vertex_buffer_allocation, BufferAllocation* index_buffer_allocation, render::Image texture_handle, render::Image colormap_handle,
                     render::MappedHandle<void> camera_handle);
 
 static void

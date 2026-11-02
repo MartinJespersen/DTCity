@@ -17,7 +17,7 @@ struct TileHeightPipeline
 // Kept independent of the application context so headless GPU tests use the
 // same pipeline creation and synchronization as the renderer.
 VkResult
-_tile_height_pipeline_create(VkDevice device, Buffer<const U32> spirv, TileHeightPipeline* pipeline);
+_tile_height_pipeline_create(VkDevice device, Span<const U32> spirv, TileHeightPipeline* pipeline);
 void
 _tile_height_dispatch_record(VkCommandBuffer command, const TileHeightPipeline& pipeline,
                              const shader::TileHeightPushConstants& constants,

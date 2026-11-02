@@ -115,7 +115,7 @@ render::TileMesh
 _render_mesh_from_2d_mesh(Arena* arena, geometry::PolygonMesh2d& triangulated_poly, TileVertexFace& tri,
                           geometry::Triangle2d& projected_tri)
 {
-    Buffer<render::TileVertex> vertices = buffer_alloc<render::TileVertex>(arena, triangulated_poly.vertices.size);
+    Span<render::TileVertex> vertices = span_alloc<render::TileVertex>(arena, triangulated_poly.vertices.size);
     for (U32 vertex_idx = 0; vertex_idx < triangulated_poly.vertices.size; ++vertex_idx)
     {
         glm::vec2 v = triangulated_poly.vertices.data[vertex_idx];
@@ -148,8 +148,8 @@ _mesh_append(Arena* arena, ChunkList<render::TileVertex>* vertices_chunk_list, C
 }
 
 g_internal render::TileMeshParts
-_tessellate_tile_face_for_roads(Arena* arena, city::RoadSegmentNode* root, Buffer<city::RoadSegmentCorners> road_buffer,
-                                Buffer<city::RoadSegmentNode*> node_stack, TileVertexFace& face)
+_tessellate_tile_face_for_roads(Arena* arena, city::RoadSegmentNode* root, Span<city::RoadSegmentCorners> road_buffer,
+                                Span<city::RoadSegmentNode*> node_stack, TileVertexFace& face)
 {
     prof_scope_marker;
     ScratchScope scratch = ScratchScope(&arena, 1);
@@ -245,10 +245,10 @@ _tessellate_tile_face_for_roads(Arena* arena, city::RoadSegmentNode* root, Buffe
         return {};
     }
 
-    Buffer<geometry::Quad2d> quad_buffer = buffer_from_chunk_list(scratch.arena, candidate_quads);
-    Buffer<U32> road_index_buffer = buffer_from_chunk_list(scratch.arena, candidate_road_indices);
+    Span<geometry::Quad2d> quad_buffer = span_from_chunk_list(scratch.arena, candidate_quads);
+    Span<U32> road_index_buffer = span_from_chunk_list(scratch.arena, candidate_road_indices);
 
-    Buffer<geometry::ClassifiedTriangle2d> partition =
+    Span<geometry::ClassifiedTriangle2d> partition =
         geometry::triangle_partition_by_quads(scratch.arena, projected_tri, quad_buffer);
 
     bool has_road_triangle = false;
@@ -299,14 +299,14 @@ _tessellate_tile_face_for_roads(Arena* arena, city::RoadSegmentNode* root, Buffe
     render::TileMeshParts result = {};
     for (U32 part = 0; part < ArrayCount(result.meshes); ++part)
     {
-        result.meshes[part].vertices = buffer_from_chunk_list(arena, vertex_lists[part]);
-        result.meshes[part].indices = buffer_from_chunk_list(arena, index_lists[part]);
+        result.meshes[part].vertices = span_from_chunk_list(arena, vertex_lists[part]);
+        result.meshes[part].indices = span_from_chunk_list(arena, index_lists[part]);
     }
     return result;
 }
 
 g_internal bool
-tesselate_roads(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> indices, RoadBvh& bvh_result,
+tesselate_roads(Arena* arena, Span<render::TileVertex> vertices, Span<U32> indices, RoadBvh& bvh_result,
                 render::TileMeshParts* out_mesh)
 {
     Assert(indices.size % 3 == 0);
@@ -327,7 +327,7 @@ tesselate_roads(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> i
     // All faces traverse the same BVH. Reuse one stack for the tile task.
     U64 node_stack_capacity = bvh_result.road_segment_buffer_sorted.size * 2;
     city::RoadSegmentNode** node_stack_data = PushArrayNoZero(scratch.arena, city::RoadSegmentNode*, node_stack_capacity);
-    Buffer<city::RoadSegmentNode*> node_stack = {.data = node_stack_data, .size = node_stack_capacity};
+    Span<city::RoadSegmentNode*> node_stack = {.data = node_stack_data, .size = node_stack_capacity};
 
     // iterate faces
     for (U32 i = 0; i < indices.size; i += 3)
@@ -351,7 +351,7 @@ tesselate_roads(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> i
                     U32 index = mesh_index + idx_offset;
                     chunk_list_insert(scratch.arena, index_lists[part], index);
                 }
-                chunk_list_from_buffer_append(scratch.arena, vertex_lists[part], mesh.vertices);
+                chunk_list_from_span_append(scratch.arena, vertex_lists[part], mesh.vertices);
             }
         }
         else
@@ -381,8 +381,8 @@ tesselate_roads(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> i
     *out_mesh = {};
     for (U32 part = 0; part < ArrayCount(out_mesh->meshes); ++part)
     {
-        out_mesh->meshes[part].indices = buffer_from_chunk_list(arena, index_lists[part]);
-        out_mesh->meshes[part].vertices = buffer_from_chunk_list(arena, vertex_lists[part]);
+        out_mesh->meshes[part].indices = span_from_chunk_list(arena, index_lists[part]);
+        out_mesh->meshes[part].vertices = span_from_chunk_list(arena, vertex_lists[part]);
     }
     return has_road_classification;
 }

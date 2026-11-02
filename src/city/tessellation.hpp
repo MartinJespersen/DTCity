@@ -73,8 +73,8 @@ struct RoadBvhContext
     RoadSegmentNode* stack;
     RoadSegmentNode* root;
 
-    Buffer<RoadSegmentCorners> road_segment_buffer;
-    Buffer<BoundingBox> bb_buffer;
+    Span<RoadSegmentCorners> road_segment_buffer;
+    Span<BoundingBox> bb_buffer;
 };
 
 struct RoadBvh
@@ -84,7 +84,7 @@ struct RoadBvh
     B32 deletion_requested;
 
     RoadSegmentNode* root;
-    Buffer<RoadSegmentCorners> road_segment_buffer_sorted;
+    Span<RoadSegmentCorners> road_segment_buffer_sorted;
 };
 
 struct TileVertexFace
@@ -93,11 +93,11 @@ struct TileVertexFace
 };
 
 g_internal render::TileMeshParts
-_tessellate_tile_face_for_roads(Arena* arena, city::RoadSegmentNode* root, Buffer<city::RoadSegmentCorners> road_buffer,
-                                Buffer<city::RoadSegmentNode*> node_stack, TileVertexFace& face);
+_tessellate_tile_face_for_roads(Arena* arena, city::RoadSegmentNode* root, Span<city::RoadSegmentCorners> road_buffer,
+                                Span<city::RoadSegmentNode*> node_stack, TileVertexFace& face);
 
 g_internal bool
-tesselate_roads(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> indices, RoadBvh& bvh_result,
+tesselate_roads(Arena* arena, Span<render::TileVertex> vertices, Span<U32> indices, RoadBvh& bvh_result,
                 render::TileMeshParts* out_mesh);
 
 g_internal geometry::Quad2d

@@ -13,17 +13,18 @@ namespace render
 ThreadWorkerCmdCtx* thread_ctx_create() { return &road_renderer.commands; }
 void thread_cmd_buffer_record(ThreadWorkerCmdCtx*) {}
 void thread_cmd_buffer_end(ThreadWorkerCmdCtx*) { ++road_renderer.submitted; }
-Handle _buffer_load_sync(ThreadWorkerCmdCtx*, BufferInfo*, String8)
+Buffer _buffer_load_sync(ThreadWorkerCmdCtx*, BufferInfo*, String8)
 {
-    Handle handle = {};
+    Buffer handle = {};
     handle.u64 = ++road_renderer.created;
     handle.gen_id = 1;
-    handle.type = HandleType::Buffer;
     return handle;
 }
-bool is_handle_zero(Handle handle) { return handle.u64 == 0; }
-bool is_resource_loaded(Handle handle) { return road_renderer.loaded[handle.u64]; }
-void handle_destroy_deferred(Handle handle)
+bool is_handle_zero(Buffer handle) { return handle.u64 == 0; }
+bool is_handle_zero(Image handle) { return handle.u64 == 0; }
+bool is_resource_loaded(Buffer handle) { return road_renderer.loaded[handle.u64]; }
+bool is_resource_loaded(Image handle) { return road_renderer.loaded[handle.u64]; }
+void handle_destroy_deferred(Buffer handle)
 {
     if (!handle.u64) return;
     CHECK_FALSE(road_renderer.released[handle.u64]);
@@ -37,20 +38,19 @@ MappedHandle<T>
 mapped_buffer_create(Arena* arena, ThreadWorkerCmdCtx*, BufferType, String8, U64 element_count)
 {
     MappedHandle<T> result = {};
-    result.buffer = buffer_alloc<MappedHandleFrame<T>>(arena, MAX_FRAMES_IN_FLIGHT);
+    result.buffer = span_alloc<MappedHandleFrame<T>>(arena, MAX_FRAMES_IN_FLIGHT);
     for (auto& frame : result.buffer)
     {
-        frame.data = buffer_alloc<T>(arena, element_count).data;
+        frame.data = span_alloc<T>(arena, element_count).data;
         frame.handle.u64 = ++road_renderer.created;
         frame.handle.gen_id = 1;
-        frame.handle.type = HandleType::Buffer;
     }
     return result;
 }
 
 template <typename T>
 void
-mapped_buffer_add(MappedHandle<T> handle, Buffer<T> data)
+mapped_buffer_add(MappedHandle<T> handle, Span<T> data)
 {
     ++road_renderer.count_updates;
     MemoryCopy(handle.buffer[road_renderer.frame_index].data, data.data, data.size * sizeof(T));

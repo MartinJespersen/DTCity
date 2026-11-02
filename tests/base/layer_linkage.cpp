@@ -8,7 +8,7 @@ test_layer_linkage_probe(Arena* arena, TestLayerLinkageProbe* probe)
     probe->thread_context = TCTX_Get();
     probe->scratch_arena = scratch.arena;
     probe->default_reserve_size = arena_default_reserve_size;
-    probe->values = buffer_alloc<U32>(arena, 2);
+    probe->values = span_alloc<U32>(arena, 2);
     probe->values.data[0] = 17;
     probe->values.data[1] = 29;
 }

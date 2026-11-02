@@ -178,7 +178,7 @@ LinkOccupancyFrame SimulationClient::link_occupancy(Arena* arena) const noexcept
     if (!this->generator || !this->network ||
         (this->status != PlaybackStatus::Ready && this->status != PlaybackStatus::Finished)) return frame;
     ScratchScope scratch = ScratchScope(&arena, 1);
-    Buffer<U32> counts = buffer_alloc<U32>(scratch.arena, this->network->links.size());
+    Span<U32> counts = span_alloc<U32>(scratch.arena, this->network->links.size());
     for (U32 index : this->generator->get_state().active)
     {
         const SourceVehicle& vehicle = this->generator->get_state().vehicles[index];
@@ -186,7 +186,7 @@ LinkOccupancyFrame SimulationClient::link_occupancy(Arena* arena) const noexcept
     }
     U64 size = 0;
     for (U64 i = 0; i < counts.size; ++i) if (counts[i]) ++size;
-    Buffer<LinkOccupancy> result = buffer_alloc<LinkOccupancy>(arena, size);
+    Span<LinkOccupancy> result = span_alloc<LinkOccupancy>(arena, size);
     U64 output = 0;
     for (U64 i = 0; i < counts.size; ++i)
     {

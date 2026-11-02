@@ -60,7 +60,7 @@ struct SimulationEvent
 };
 
 simdjson::error_code
-simulation_stream_events_from_json(Arena* arena, simdjson::ondemand::array& array, Buffer<SimulationEvent>* out,
+simulation_stream_events_from_json(Arena* arena, simdjson::ondemand::array& array, Span<SimulationEvent>* out,
                                    String8* out_error = {});
 
 // Metadata owns its scenario names. Output is replaced only on success.

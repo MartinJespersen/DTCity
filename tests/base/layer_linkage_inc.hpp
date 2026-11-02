@@ -8,7 +8,7 @@ struct TestLayerLinkageProbe
     TCTX* thread_context;
     Arena* scratch_arena;
     U64 default_reserve_size;
-    Buffer<U32> values;
+    Span<U32> values;
 };
 
 void

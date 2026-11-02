@@ -44,7 +44,7 @@ TEST_CASE("Simulator discovers database filenames and selects the requested data
     REQUIRE(created);
     defer(os_delete_directory_at_path(subdirectory));
 
-    Buffer<SimulatorScenario> scenarios = simulator_scenarios_find(arena, directory);
+    Span<SimulatorScenario> scenarios = simulator_scenarios_find(arena, directory);
     REQUIRE(scenarios.size == ArrayCount(filenames));
     for (U64 index = 0; index < ArrayCount(expected_names); ++index)
     {
@@ -116,7 +116,7 @@ TEST_CASE("Simulator returns no scenarios for empty or missing database director
     defer(arena_release(arena));
     OS_ProcessInfo* process_info = os_get_process_info();
     String8 directory = str8_path_from_str8_list(arena, {process_info->binary_path, S("test-empty-simulator-scenarios")});
-    Buffer<SimulatorScenario> scenarios = simulator_scenarios_find(arena, directory);
+    Span<SimulatorScenario> scenarios = simulator_scenarios_find(arena, directory);
     CHECK(scenarios.size == 0);
     B32 created = os_make_directory(directory);
     REQUIRE(created);

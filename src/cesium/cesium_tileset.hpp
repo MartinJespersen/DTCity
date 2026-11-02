@@ -11,7 +11,7 @@ namespace cesium
 
 struct TilesetRenderer;
 
-typedef B32 (*TileMeshProcessFunc)(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> indices,
+typedef B32 (*TileMeshProcessFunc)(Arena* arena, Span<render::TileVertex> vertices, Span<U32> indices,
                                    void* user_data, render::TileMeshParts* out_mesh);
 
 struct TileMeshProcessor
@@ -38,7 +38,7 @@ struct TileRasterOverlayAttachment
     const CesiumRasterOverlays::RasterOverlayTile* raster_tile;
     void* raster_renderer_resources;
 
-    render::Handle texture_handle;
+    render::Image texture_handle;
 
     S32 overlay_texture_coordinate_id;
     glm::dvec2 translation;
@@ -49,8 +49,8 @@ struct TileDrawBatch
 {
     TileDrawBatch* next;
 
-    Buffer<render::TileVertex> vertex_buffer_orig;
-    Buffer<U32> index_buffer_orig;
+    Span<render::TileVertex> vertex_buffer_orig;
+    Span<U32> index_buffer_orig;
 
     // Written to the load thread only
     city::TileMeshBvhEntry mesh_bvh_entries_load_temp[enum_idx(render::TileMeshKind::Count)];
@@ -132,7 +132,7 @@ struct TilesetRenderer
     PoolHandle road_bvh_handle;
 
     // One entry: custom geometry from URL/ion asset ID, otherwise default ion terrain.
-    Buffer<Cesium3DTilesSelection::Tileset*> tilesets;
+    Span<Cesium3DTilesSelection::Tileset*> tilesets;
     CesiumAsync::ITaskProcessor* task_processor;
     CesiumUtility::CreditSystem* credit_system;
     CesiumAsync::AsyncSystem async_system;

@@ -42,8 +42,8 @@ struct NetworkLinkView
 struct NetworkGeometryView
 {
     U64 generation;
-    Buffer<const glm::dvec3> node_positions;
-    Buffer<const NetworkLinkView> links;
+    Span<const glm::dvec3> node_positions;
+    Span<const NetworkLinkView> links;
 };
 struct NetworkAccessibilityDiagnostics
 {
@@ -61,8 +61,8 @@ struct Network
     std::pmr::vector<NetworkLink> links;
     std::pmr::unordered_map<std::string_view, U32> node_ids, link_ids;
     // Materialized once on the load worker, in the same scenario arena.
-    Buffer<glm::dvec3> geometry_positions = {};
-    Buffer<NetworkLinkView> geometry_links = {};
+    Span<glm::dvec3> geometry_positions = {};
+    Span<NetworkLinkView> geometry_links = {};
     NetworkAccessibilityDiagnostics accessibility_diagnostics = {};
     Network() noexcept;
     // A requested scenario also requires a matching response envelope and revision.

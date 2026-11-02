@@ -64,15 +64,15 @@ TEST_CASE("Road uploads publish complete current meshes and discard stale resour
         original.query_enabled = true;
         original.mesh_revision = 4;
         original.triangle_count = 3;
-        original.mesh.vertex_buffer_handle = render::Handle((void*)(U64)(1 + part * 3), 1, render::HandleType::Buffer);
-        original.mesh.index_buffer_handle = render::Handle((void*)(U64)(2 + part * 3), 1, render::HandleType::Buffer);
-        original.triangle_bvh_buffer = render::Handle((void*)(U64)(3 + part * 3), 1, render::HandleType::Buffer);
+        original.mesh.vertex_buffer_handle = render::Buffer{(void*)(U64)(1 + part * 3), 1};
+        original.mesh.index_buffer_handle = render::Buffer{(void*)(U64)(2 + part * 3), 1};
+        original.triangle_bvh_buffer = render::Buffer{(void*)(U64)(3 + part * 3), 1};
         auto& replacement = batch.mesh_bvh_entries_load_temp[part];
         replacement.mesh_revision = 7;
         replacement.triangle_count = 9;
-        replacement.mesh.vertex_buffer_handle = render::Handle((void*)(U64)(7 + part * 3), 1, render::HandleType::Buffer);
-        replacement.mesh.index_buffer_handle = render::Handle((void*)(U64)(8 + part * 3), 1, render::HandleType::Buffer);
-        replacement.triangle_bvh_buffer = render::Handle((void*)(U64)(9 + part * 3), 1, render::HandleType::Buffer);
+        replacement.mesh.vertex_buffer_handle = render::Buffer{(void*)(U64)(7 + part * 3), 1};
+        replacement.mesh.index_buffer_handle = render::Buffer{(void*)(U64)(8 + part * 3), 1};
+        replacement.triangle_bvh_buffer = render::Buffer{(void*)(U64)(9 + part * 3), 1};
     }
 
     U64 active_generation = 7;

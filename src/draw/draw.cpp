@@ -86,16 +86,14 @@ primitive_draw(glm::vec3 location, F32 scale_factor, render::MeshHandle mesh_han
     PrimitiveInstanceNode* matching_instance = 0;
     for (PrimitiveInstanceNode* instance = frame->primitive_instance_list.first; instance; instance = instance->next)
     {
-        render::Handle* instance_vertex_handle = &instance->mesh_handle.vertex_buffer_handle;
-        render::Handle* vertex_handle = &mesh_handle.vertex_buffer_handle;
-        render::Handle* instance_index_handle = &instance->mesh_handle.index_buffer_handle;
-        render::Handle* index_handle = &mesh_handle.index_buffer_handle;
+        render::Buffer* instance_vertex_handle = &instance->mesh_handle.vertex_buffer_handle;
+        render::Buffer* vertex_handle = &mesh_handle.vertex_buffer_handle;
+        render::Buffer* instance_index_handle = &instance->mesh_handle.index_buffer_handle;
+        render::Buffer* index_handle = &mesh_handle.index_buffer_handle;
         B32 vertex_handle_matches = instance_vertex_handle->ptr == vertex_handle->ptr &&
-                                    instance_vertex_handle->gen_id == vertex_handle->gen_id &&
-                                    instance_vertex_handle->type == vertex_handle->type;
+                                    instance_vertex_handle->gen_id == vertex_handle->gen_id;
         B32 index_handle_matches = instance_index_handle->ptr == index_handle->ptr &&
-                                   instance_index_handle->gen_id == index_handle->gen_id &&
-                                   instance_index_handle->type == index_handle->type;
+                                   instance_index_handle->gen_id == index_handle->gen_id;
         B32 mesh_matches = vertex_handle_matches && index_handle_matches;
         if (mesh_matches && instance->scale_factor == scale_factor)
         {

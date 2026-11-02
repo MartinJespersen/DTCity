@@ -81,13 +81,13 @@ simulation_server_update_to_json(Arena* arena, const ServerUpdate& update, U64 r
 }
 
 simdjson::error_code
-simulation_stream_events_from_json(Arena* arena, simdjson::ondemand::array& array, Buffer<SimulationEvent>* out,
+simulation_stream_events_from_json(Arena* arena, simdjson::ondemand::array& array, Span<SimulationEvent>* out,
                                    String8* out_error)
 {
     prof_scope_marker;
     U64 count = 0;
     JSON_TRY(array.count_elements().get(count));
-    Buffer<SimulationEvent> events = buffer_alloc<SimulationEvent>(arena, count);
+    Span<SimulationEvent> events = span_alloc<SimulationEvent>(arena, count);
     U64 index = 0;
     for (auto value : array)
     {

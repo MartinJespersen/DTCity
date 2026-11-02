@@ -24,8 +24,8 @@ struct Quad2d
 
 struct PolygonMesh2d
 {
-    Buffer<glm::vec2> vertices;
-    Buffer<U32> indices;
+    Span<glm::vec2> vertices;
+    Span<U32> indices;
 };
 
 struct ClassifiedTriangle2d
@@ -40,10 +40,10 @@ struct ClassifiedTriangle2d
 struct ClipResult
 {
     // clipping region left after clipping
-    Buffer<glm::vec2> inner;
+    Span<glm::vec2> inner;
 
     // all polygons not part of clipping region
-    Buffer<Buffer<glm::vec2>> outer;
+    Span<Span<glm::vec2>> outer;
 };
 
 enum class PlaneClassification
@@ -89,7 +89,7 @@ PolygonPlaneClassification
 classify_polygon_to_plane(glm::vec2* poly, U32 poly_vert_count, Plane2d& plane);
 
 void
-split_polygon(Arena* arena, glm::vec2* poly, U32 poly_vert_count, Plane2d& plane, Buffer<glm::vec2>* front_poly, Buffer<glm::vec2>* back_poly);
+split_polygon(Arena* arena, glm::vec2* poly, U32 poly_vert_count, Plane2d& plane, Span<glm::vec2>* front_poly, Span<glm::vec2>* back_poly);
 
 ClipResult
 subject_to_triangle_clipping(Arena* arena, Triangle2d& clip_triangle, glm::vec2* subject_poly, U32 subject_poly_side_count);
@@ -97,8 +97,8 @@ subject_to_triangle_clipping(Arena* arena, Triangle2d& clip_triangle, glm::vec2*
 ClipResult
 quad_to_triangle_clipping(Arena* arena, Triangle2d& triangle, Quad2d& quad);
 
-Buffer<glm::vec2>
-near_duplicate_vertices_discard_inplace(Buffer<glm::vec2> poly);
+Span<glm::vec2>
+near_duplicate_vertices_discard_inplace(Span<glm::vec2> poly);
 
 render::PrimitiveMesh
 hover_icon_mesh_create(Arena* arena, F32 radius, F32 height, F32 hover_height, glm::vec4 color);
@@ -110,10 +110,10 @@ cylinder_mesh_create(Arena* arena, F32 radius, F32 height, U32 side_count, glm::
 // Requires an ordered convex polygon; emits counter-clockwise triangles.
 // Maximizes the minimum area-to-squared-edge-length quality of the triangles.
 PolygonMesh2d
-convex_polygon_triangulate(Arena* arena, Buffer<glm::vec2> poly);
+convex_polygon_triangulate(Arena* arena, Span<glm::vec2> poly);
 
-Buffer<ClassifiedTriangle2d>
-triangle_partition_by_quads(Arena* arena, Triangle2d triangle, Buffer<Quad2d> clipping_quads);
+Span<ClassifiedTriangle2d>
+triangle_partition_by_quads(Arena* arena, Triangle2d triangle, Span<Quad2d> clipping_quads);
 
 g_internal F32
 tolerance_calculation(F32* v, U32 v_count, F32 relative_tolerance = 4.0f * std::numeric_limits<F32>::epsilon(), F32 absolute_tolerance = 0.001f);
