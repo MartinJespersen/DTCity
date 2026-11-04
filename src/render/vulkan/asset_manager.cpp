@@ -337,7 +337,7 @@ buffer_loading_thread(void* data, render::ThreadWorkerCmdCtx* thread_input)
 {
     Assert(thread_input->handles.count == 1);
     render::Buffer handle = static_cast<render::Buffer>(render::handle_list_first_handle(&thread_input->handles));
-    render::BufferInfo* buffer_info = (render::BufferInfo*)data;
+    render::BufferUploadInfo* buffer_info = (render::BufferUploadInfo*)data;
     Span<U8> buffer = buffer_info->buffer;
     AssetManager* asset_manager = asset_manager_get();
 
@@ -770,7 +770,7 @@ asset_manager_item_create(render::AssetItemList<T>* list, render::AssetItemList<
 }
 
 render::Buffer
-asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info,
+asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferUploadInfo* buffer_info,
                                        VmaAllocationCreateInfo vma_info)
 {
     render::Buffer handle = _asset_manager_buffer_create(buffer_info, vma_info, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -779,7 +779,7 @@ asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, r
 }
 
 g_internal render::Buffer
-asset_manager_buffer_immediate_create(render::BufferInfo* buffer_info, String8 debug_name)
+asset_manager_buffer_immediate_create(render::BufferUploadInfo* buffer_info, String8 debug_name)
 {
     AssetManager* asset_manager = asset_manager_get();
     VmaAllocationCreateInfo vma_info = {};
@@ -801,7 +801,7 @@ asset_manager_buffer_immediate_create(render::BufferInfo* buffer_info, String8 d
 }
 
 static render::Buffer
-_asset_manager_buffer_create(render::BufferInfo* buffer_info, VmaAllocationCreateInfo vma_info,
+_asset_manager_buffer_create(render::BufferUploadInfo* buffer_info, VmaAllocationCreateInfo vma_info,
                              VkBufferUsageFlags additional_usage_flags)
 {
     AssetManager* asset_manager = asset_manager_get();
@@ -836,7 +836,7 @@ _asset_manager_buffer_create(render::BufferInfo* buffer_info, VmaAllocationCreat
 }
 
 g_internal vulkan::BufferAllocation
-asset_manager_buffer_from_staging(VkCommandBuffer cmd_buffer, render::BufferInfo* buffer_info, VkBuffer dest_buffer)
+asset_manager_buffer_from_staging(VkCommandBuffer cmd_buffer, render::BufferUploadInfo* buffer_info, VkBuffer dest_buffer)
 {
     vulkan::BufferAllocation staging_alloc = vulkan::_staging_buffer_create(buffer_info->buffer.size);
     vulkan::AssetManager* asset_manager = vulkan::asset_manager_get();

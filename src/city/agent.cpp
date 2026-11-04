@@ -273,8 +273,8 @@ AgentSystem::update(AgentSim& simulation, ui::Camera* camera,
 
             Span<render::Transform> transform_buffer =
                 span_from_chunk_list(draw::draw_frame_arena_get(), transform_lists[agent_cfg_idx]);
-            render::BufferInfo instance_buffer_info =
-                render::BufferInfo(transform_buffer, render::BufferType_Vertex | render::BufferType_StorageBuffer);
+            render::BufferUploadInfo instance_buffer_info =
+                render::BufferUploadInfo(transform_buffer, render::BufferType_Vertex | render::BufferType_StorageBuffer);
 
             this->agent_draw(model_render_info->geometry, &instance_buffer_info);
         }
@@ -300,7 +300,7 @@ AgentSystem::agent_icon_add(Agent& agent, render::MeshHandle hover_icon_mesh_han
 }
 
 void
-AgentSystem::agent_draw(Array<render::AgentModelInfo>& meshes, render::BufferInfo* instance_buffer_info)
+AgentSystem::agent_draw(Array<render::AgentModelInfo>& meshes, render::BufferUploadInfo* instance_buffer_info)
 {
     draw::DrawFrame* frame = draw::draw_frame_get();
     Assert(instance_buffer_info->type_size == sizeof(render::Transform));

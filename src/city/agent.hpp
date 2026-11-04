@@ -170,7 +170,7 @@ class AgentSystem
     void
     agent_icon_add(Agent& agent, render::MeshHandle hover_icon_mesh_handle, F32 icon_scale_factor) noexcept;
     void
-    agent_draw(Array<render::AgentModelInfo>& meshes, render::BufferInfo* instance_buffer_info);
+    agent_draw(Array<render::AgentModelInfo>& meshes, render::BufferUploadInfo* instance_buffer_info);
     void height_update_async(AgentSim& simulation, cesium::TilesetRenderer* renderer);
 };
 

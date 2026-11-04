@@ -191,15 +191,12 @@ _tile_bvh_build_worker(async::ThreadInfo info, async::WorkerData data)
     }
 
     render::thread_cmd_buffer_record(thread_ctx);
-    render::BufferInfo node_info(tree.nodes, render::BufferType_StorageBuffer);
-    render::BufferInfo entry_info(ordered_entries, render::BufferType_StorageBuffer);
-    render::BufferInfo address_info(addresses, render::BufferType_StorageBuffer);
-    upload->resource->view.node_buffer =
-        render::buffer_load_sync(thread_ctx, &node_info, S("Tile BVH Nodes"));
-    upload->resource->view.entry_buffer =
-        render::buffer_load_sync(thread_ctx, &entry_info, S("Tile BVH Mesh Entries"));
-    upload->resource->view.mesh_address_buffer =
-        render::buffer_load_sync(thread_ctx, &address_info, S("Tile BVH Mesh Addresses"));
+    upload->resource->view.node_buffer = render::buffer_load_sync(
+        thread_ctx, tree.nodes, render::BufferType_StorageBuffer, S("Tile BVH Nodes"));
+    upload->resource->view.entry_buffer = render::buffer_load_sync(
+        thread_ctx, ordered_entries, render::BufferType_StorageBuffer, S("Tile BVH Mesh Entries"));
+    upload->resource->view.mesh_address_buffer = render::buffer_load_sync(
+        thread_ctx, addresses, render::BufferType_StorageBuffer, S("Tile BVH Mesh Addresses"));
     upload->resource->view.node_count = (U32)tree.nodes.size;
     render::thread_cmd_buffer_end(thread_ctx);
     return {};

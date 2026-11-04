@@ -210,26 +210,23 @@ struct SamplerInfo
     bool unnormalized_coordinates;
 };
 
-struct BufferInfo
+struct BufferUploadInfo
 {
     Span<U8> buffer;
     U64 type_size;
     U32 buffer_type;
     U32 elem_count;
 
-    BufferInfo(Span<U8> buffer, U64 type_size, U32 buffer_type, U32 elem_count)
-        : buffer(buffer), type_size(type_size), buffer_type(buffer_type), elem_count(elem_count)
-    {
-    }
+    BufferUploadInfo(Span<U8> buffer, U64 type_size, U32 buffer_type, U32 elem_count) noexcept;
 
     template <typename T>
-    BufferInfo(Span<T> buffer, U32 buffer_type);
+    BufferUploadInfo(Span<T> buffer, U32 buffer_type) noexcept;
 
     template <typename T>
-    BufferInfo(Arena* arena, T* buffer, U32 buffer_type);
+    BufferUploadInfo(Arena* arena, T* buffer, U32 buffer_type) noexcept;
 
-    BufferInfo
-    copy_to_arena(Arena* arena);
+    BufferUploadInfo
+    copy_to_arena(Arena* arena) noexcept;
 };
 
 struct ModelLodGeometry
@@ -549,22 +546,23 @@ blend_3d_draw(Blend3DPipelineData pipeline_input);
 void
 tile_pipeline_add(render::TilePipelineData* pipeline_input);
 Buffer
-buffer_load_async(BufferInfo* buffer_info);
+buffer_load_async(BufferUploadInfo* buffer_info);
 
+template <typename T>
 Buffer
-_buffer_load_immediate(render::BufferInfo* buffer_info, String8 debug_name);
+buffer_load_async(Span<T> data, U32 buffer_type) noexcept;
+
+// Source data is consumed during the call, including the async worker's arena copy.
 #if BUILD_DEBUG
-#define buffer_load_immediate(buffer_info, name) _buffer_load_immediate(buffer_info, name)
+#define buffer_load_immediate(data, buffer_type, name) _buffer_load_immediate(data, buffer_type, name)
 #else
-#define buffer_load_immediate(buffer_info, name) _buffer_load_immediate(buffer_info, S(""))
+#define buffer_load_immediate(data, buffer_type, name) _buffer_load_immediate(data, buffer_type, S(""))
 #endif
 
-Buffer
-_buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info, String8 debug_name);
 #if BUILD_DEBUG
-#define buffer_load_sync(thread_ctx, buffer_info, name) _buffer_load_sync(thread_ctx, buffer_info, name)
+#define buffer_load_sync(thread_ctx, data, buffer_type, name) _buffer_load_sync(thread_ctx, data, buffer_type, name)
 #else
-#define buffer_load_sync(thread_ctx, buffer_info, name) _buffer_load_sync(thread_ctx, buffer_info, S(""))
+#define buffer_load_sync(thread_ctx, data, buffer_type, name) _buffer_load_sync(thread_ctx, data, buffer_type, S(""))
 #endif
 
 template <typename T>
@@ -605,4 +603,17 @@ ModelLodGeometry
 render_model_lod_upload(Span<PrimitiveVertex> vertices, Span<U32> indices, Arena* source_arena);
 void
 render_model_lod_destroy(ModelLodGeometry mesh);
+
+// Private buffer upload implementations.
+Buffer
+_buffer_load_immediate(BufferUploadInfo* buffer_info, String8 debug_name);
+Buffer
+_buffer_load_sync(ThreadWorkerCmdCtx* thread_ctx, BufferUploadInfo* buffer_info, String8 debug_name);
+
+template <typename T>
+Buffer
+_buffer_load_immediate(Span<T> data, U32 buffer_type, String8 debug_name) noexcept;
+template <typename T>
+Buffer
+_buffer_load_sync(ThreadWorkerCmdCtx* thread_ctx, Span<T> data, U32 buffer_type, String8 debug_name) noexcept;
 } // namespace render

@@ -79,12 +79,12 @@ tile_load_mesh_upload(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx,
     render::Buffer triangle_bvh_buffer = {};
     if (build.nodes.size > 0)
     {
-        render::BufferInfo vertex_info(vertices, render::BufferType_Vertex | render::BufferType_StorageBuffer);
-        render::BufferInfo index_info(build.indices, render::BufferType_Index | render::BufferType_StorageBuffer);
-        render::BufferInfo node_info(build.nodes, render::BufferType_StorageBuffer);
-        mesh.vertex_buffer_handle = render::buffer_load_sync(thread_ctx, &vertex_info, S("Tile Mesh Vertices"));
-        mesh.index_buffer_handle = render::buffer_load_sync(thread_ctx, &index_info, S("Tile Mesh Indices"));
-        triangle_bvh_buffer = render::buffer_load_sync(thread_ctx, &node_info, S("Tile Triangle BVH"));
+        mesh.vertex_buffer_handle = render::buffer_load_sync(thread_ctx, vertices,
+            render::BufferType_Vertex | render::BufferType_StorageBuffer, S("Tile Mesh Vertices"));
+        mesh.index_buffer_handle = render::buffer_load_sync(thread_ctx, build.indices,
+            render::BufferType_Index | render::BufferType_StorageBuffer, S("Tile Mesh Indices"));
+        triangle_bvh_buffer = render::buffer_load_sync(
+            thread_ctx, build.nodes, render::BufferType_StorageBuffer, S("Tile Triangle BVH"));
     }
     TileMeshBvhEntry entry = tile_mesh_bvh_entry_create(vertices, indices, mesh, mesh_revision);
     entry.triangle_bvh_buffer = triangle_bvh_buffer;

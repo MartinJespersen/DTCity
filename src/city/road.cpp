@@ -166,7 +166,7 @@ _road_build_cpu(Arena* arena, Road* road, const RoadBuildInput& input)
     road->road_info_map = _road_info_map_create(road->allocator.arena, input.network,
                                                 input.network->edge_structure.edges, neta_edges);
     Span<RoadSegmentCorners> corners = _road_corners_build(arena, input.network, input.network->edge_structure.edges,
-                                                             input.default_road_width, input.ecef_to_local, road->road_info_map);
+                                                           input.default_road_width, input.ecef_to_local, road->road_info_map);
     road->way_ids = _road_way_indices_build(road->allocator.arena, input.network->edge_structure.edges, corners);
     _road_bvh_create(&road->pending_bvh, corners, 10);
 }
@@ -179,11 +179,9 @@ _road_upload(Road* road)
     render::thread_cmd_buffer_record(thread);
     defer(render::thread_cmd_buffer_end(thread));
     // All staging copies finish before the worker scratch scope ends.
-    render::BufferInfo colormap_info(Span<U8>((U8*)g_red_yellow_green_colormap, sizeof(g_red_yellow_green_colormap)),
-                                     render::BufferType_StorageBuffer);
-    render::BufferInfo segment_info(road->pending_bvh.road_segment_buffer_sorted, render::BufferType_StorageBuffer);
-    road->colormap_handle = render::buffer_load_sync(thread, &colormap_info, S("road colormap"));
-    road->segment_buffer_handle = render::buffer_load_sync(thread, &segment_info, S("road segments"));
+    Span<U8> colormap((U8*)g_red_yellow_green_colormap, sizeof(g_red_yellow_green_colormap));
+    road->colormap_handle = render::buffer_load_sync(thread, colormap, render::BufferType_StorageBuffer, S("road colormap"));
+    road->segment_buffer_handle = render::buffer_load_sync(thread, road->pending_bvh.road_segment_buffer_sorted, render::BufferType_StorageBuffer, S("road segments"));
     road->way_agent_count_buffer = render::mapped_buffer_create<shader::WayAgentCount>(road->allocator.arena, thread,
                                                                                        render::BufferType_StorageBuffer, S("way agent counts"), road->way_ids.size);
 }
