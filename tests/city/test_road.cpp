@@ -13,7 +13,7 @@ namespace render
 ThreadWorkerCmdCtx* thread_ctx_create() { return &road_renderer.commands; }
 void thread_cmd_buffer_record(ThreadWorkerCmdCtx*) {}
 void thread_cmd_buffer_end(ThreadWorkerCmdCtx*) { ++road_renderer.submitted; }
-Buffer _buffer_load_sync(ThreadWorkerCmdCtx*, BufferInfo*, String8)
+Buffer _buffer_load_sync(ThreadWorkerCmdCtx*, BufferUploadInfo*, String8)
 {
     Buffer handle = {};
     handle.u64 = ++road_renderer.created;

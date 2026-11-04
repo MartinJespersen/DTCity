@@ -57,7 +57,7 @@ mapped_buffer_create(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx, Buffe
         vma_info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 
         // Allocation only: mapped writes are queued after the frame becomes reusable.
-        BufferInfo buffer_info(Span<T>{.data = {}, .size = element_count}, buffer_type);
+        BufferUploadInfo buffer_info(Span<T>{.data = {}, .size = element_count}, buffer_type);
         content->handle = vulkan::asset_manager_buffer_allocation_create(thread_ctx, &buffer_info, vma_info);
         render::AssetItem<vulkan::BufferHandle>* asset_item_buffer =
             vulkan::asset_manager_buffer_item_get(content->handle);

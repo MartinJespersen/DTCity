@@ -324,11 +324,11 @@ asset_manager_buffer_free(render::Buffer handle);
 static void
 asset_manager_texture_free(render::Image handle);
 render::Buffer
-asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info, VmaAllocationCreateInfo vma_info);
+asset_manager_buffer_allocation_create(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferUploadInfo* buffer_info, VmaAllocationCreateInfo vma_info);
 g_internal render::Buffer
-asset_manager_buffer_immediate_create(render::BufferInfo* buffer_info, String8 debug_name);
+asset_manager_buffer_immediate_create(render::BufferUploadInfo* buffer_info, String8 debug_name);
 g_internal vulkan::BufferAllocation
-asset_manager_buffer_from_staging(VkCommandBuffer cmd_buffer, render::BufferInfo* buffer_info, VkBuffer dest_buffer);
+asset_manager_buffer_from_staging(VkCommandBuffer cmd_buffer, render::BufferUploadInfo* buffer_info, VkBuffer dest_buffer);
 static void
 asset_cmd_queue_item_enqueue(U32 thread_id, render::ThreadWorkerCmdCtx* thread_input);
 
@@ -357,7 +357,7 @@ void
 asset_manager_debug_name_set(void* allocation, String8 name);
 
 static render::Buffer
-_asset_manager_buffer_create(render::BufferInfo* buffer_info, VmaAllocationCreateInfo vma_info, VkBufferUsageFlags additional_usage_flags);
+_asset_manager_buffer_create(render::BufferUploadInfo* buffer_info, VmaAllocationCreateInfo vma_info, VkBufferUsageFlags additional_usage_flags);
 } // namespace vulkan
 
 #define VK_CHECK_RESULT(f)                                                           \

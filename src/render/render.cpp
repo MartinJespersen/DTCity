@@ -80,12 +80,15 @@ handle_list_first_handle(render::HandleList* list)
     return list->first->handle;
 }
 
-// privates
-
-BufferInfo
-BufferInfo::copy_to_arena(Arena* arena)
+BufferUploadInfo::BufferUploadInfo(Span<U8> buffer, U64 type_size, U32 buffer_type, U32 elem_count) noexcept
+    : buffer(buffer), type_size(type_size), buffer_type(buffer_type), elem_count(elem_count)
 {
-    BufferInfo buffer_info = *this;
+}
+
+BufferUploadInfo
+BufferUploadInfo::copy_to_arena(Arena* arena) noexcept
+{
+    BufferUploadInfo buffer_info = *this;
     buffer_info.buffer = span_alloc<U8>(arena, this->type_size * this->elem_count);
     return buffer_info;
 }

@@ -206,11 +206,9 @@ _road_upload(Road* road)
     render::thread_cmd_buffer_record(thread);
     defer(render::thread_cmd_buffer_end(thread));
     // All staging copies finish before the worker scratch scope ends.
-    render::BufferInfo colormap_info(Span<U8>((U8*)g_red_yellow_green_colormap, sizeof(g_red_yellow_green_colormap)),
-                                     render::BufferType_StorageBuffer);
-    render::BufferInfo segment_info(road->pending_bvh.road_segment_buffer_sorted, render::BufferType_StorageBuffer);
-    road->colormap_handle = render::buffer_load_sync(thread, &colormap_info, S("road colormap"));
-    road->segment_buffer_handle = render::buffer_load_sync(thread, &segment_info, S("road segments"));
+    Span<U8> colormap((U8*)g_red_yellow_green_colormap, sizeof(g_red_yellow_green_colormap));
+    road->colormap_handle = render::buffer_load_sync(thread, colormap, render::BufferType_StorageBuffer, S("road colormap"));
+    road->segment_buffer_handle = render::buffer_load_sync(thread, road->pending_bvh.road_segment_buffer_sorted, render::BufferType_StorageBuffer, S("road segments"));
     road->link_agent_count_buffer = render::mapped_buffer_create<shader::LinkAgentCount>(road->allocator.arena, thread,
                                                                                        render::BufferType_StorageBuffer, S("link agent counts"), road->link_counts.size);
 }

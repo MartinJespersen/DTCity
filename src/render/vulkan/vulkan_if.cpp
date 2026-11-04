@@ -159,10 +159,8 @@ render_ctx_create(String8 shader_path, io::IO* io_ctx, async::ThreadPool* thread
     constexpr U64 dummy_storage_buffer_size = 64;
     U8 dummy_storage_buffer_data[dummy_storage_buffer_size] = {};
     Span<U8> dummy_storage_buffer = {.data = dummy_storage_buffer_data, .size = dummy_storage_buffer_size};
-    render::BufferInfo dummy_storage_buffer_info =
-        render::BufferInfo(dummy_storage_buffer, render::BufferType_StorageBuffer);
-    vk_ctx->dummy_storage_buffer_handle =
-        render::buffer_load_immediate(&dummy_storage_buffer_info, S("dummy storage buffer"));
+    vk_ctx->dummy_storage_buffer_handle = render::buffer_load_immediate(
+        dummy_storage_buffer, render::BufferType_StorageBuffer, S("dummy storage buffer"));
 
     Vec2S32 vk_framebuffer_dim_s32 = io::wait_for_valid_framebuffer_size(io_ctx);
     Vec2U32 vk_framebuffer_dim_u32 = {(U32)vk_framebuffer_dim_s32.x, (U32)vk_framebuffer_dim_s32.y};
@@ -611,7 +609,7 @@ buffer_retain(render::Buffer handle)
 }
 
 Buffer
-_buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* buffer_info, String8 debug_name)
+_buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferUploadInfo* buffer_info, String8 debug_name)
 {
     prof_scope_marker;
     if (buffer_info->buffer.size == 0)
@@ -644,7 +642,7 @@ _buffer_load_sync(render::ThreadWorkerCmdCtx* thread_ctx, render::BufferInfo* bu
 }
 
 Buffer
-_buffer_load_immediate(render::BufferInfo* buffer_info, String8 debug_name)
+_buffer_load_immediate(render::BufferUploadInfo* buffer_info, String8 debug_name)
 {
     if (buffer_info->buffer.size == 0)
     {
@@ -658,7 +656,7 @@ _buffer_load_immediate(render::BufferInfo* buffer_info, String8 debug_name)
 }
 
 render::Buffer
-buffer_load_async(render::BufferInfo* buffer_info)
+buffer_load_async(render::BufferUploadInfo* buffer_info)
 {
     prof_scope_marker;
     if (buffer_info->buffer.size == 0)
@@ -705,7 +703,7 @@ buffer_load_async(render::BufferInfo* buffer_info)
     render::handle_list_push(thread_input, asset_handle);
 
     // Copy buffer_info to thread_input arena to ensure it persists for async execution
-    render::BufferInfo* buffer_info_copy = PushStruct(thread_input->arena, render::BufferInfo);
+    render::BufferUploadInfo* buffer_info_copy = PushStruct(thread_input->arena, render::BufferUploadInfo);
     *buffer_info_copy = *buffer_info;
     buffer_info_copy->buffer = span_alloc<U8>(thread_input->arena, buffer_info->buffer.size);
     MemoryCopy(buffer_info_copy->buffer.data, buffer_info->buffer.data, buffer_info->buffer.size);
@@ -939,15 +937,14 @@ handle_done_loading(render::HandleList handles)
 MeshHandle
 mesh_handles_create_and_upload(PrimitiveMesh& prim_mesh)
 {
-    BufferInfo vertex_buffer_info = BufferInfo(prim_mesh.vertices, BufferType_Vertex);
-    BufferInfo index_buffer_info = BufferInfo(prim_mesh.indices, BufferType_Index);
-
     ThreadWorkerCmdCtx* thread_ctx = thread_ctx_create();
     thread_cmd_buffer_record(thread_ctx);
     defer(thread_cmd_buffer_end(thread_ctx));
 
-    Buffer vertex_handle = buffer_load_sync(thread_ctx, &vertex_buffer_info, S("Primitive Vertex Buffer Handle"));
-    Buffer index_handle = buffer_load_sync(thread_ctx, &index_buffer_info, S("Primitive Index Buffer Handle"));
+    Buffer vertex_handle = buffer_load_sync(
+        thread_ctx, prim_mesh.vertices, BufferType_Vertex, S("Primitive Vertex Buffer Handle"));
+    Buffer index_handle = buffer_load_sync(
+        thread_ctx, prim_mesh.indices, BufferType_Index, S("Primitive Index Buffer Handle"));
 
     return render::MeshHandle{vertex_handle, index_handle};
 }
@@ -1104,14 +1101,12 @@ render_model_lod_upload(Span<PrimitiveVertex> vertices, Span<U32> indices, Arena
         }
     }
     Assert(offset == word_count);
-    BufferInfo vertex_info = BufferInfo(vertices, BufferType_StorageBuffer);
-    BufferInfo index_info = BufferInfo(meshlet_words,
-        mesh_shading ? BufferType_StorageBuffer : BufferType_StorageBuffer | BufferType_Index);
+    U32 index_buffer_type = mesh_shading ? BufferType_StorageBuffer : BufferType_StorageBuffer | BufferType_Index;
     ThreadWorkerCmdCtx* thread_ctx = thread_ctx_create();
     thread_cmd_buffer_record(thread_ctx);
     defer(thread_cmd_buffer_end(thread_ctx));
-    Buffer vertex_handle = buffer_load_sync(thread_ctx, &vertex_info, S("Model LOD Vertices"));
-    Buffer index_handle = buffer_load_sync(thread_ctx, &index_info, S("Model LOD Geometry"));
+    Buffer vertex_handle = buffer_load_sync(thread_ctx, vertices, BufferType_StorageBuffer, S("Model LOD Vertices"));
+    Buffer index_handle = buffer_load_sync(thread_ctx, meshlet_words, index_buffer_type, S("Model LOD Geometry"));
     ModelLodGeometry result = {vertex_handle, index_handle, lod_count, max_meshlet_count, 1.0f};
     return result;
 }
