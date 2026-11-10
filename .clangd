@@ -1,7 +1,7 @@
 If:
   PathMatch: .*
 CompileFlags:
-  # Builds copy compile_commands.json to the project directory on either host.
+  # Client builds publish at the project root; simulator builds publish in simulator/.
   CompilationDatabase: Ancestors
   # Keep the database's compiler so MSVC and Clang flags use the correct driver.
   # clangd builds its own preamble; it cannot use MSVC's compiled PCH.

@@ -156,143 +156,193 @@ each other's shaders. Packaging copies the selected build's shaders into `data/s
 
 CMake presets define these macros based on what type of build configuration is used - debug, release or profile. These defaults can be changed e.g. you might want to enable address sanitization in a profile build.
 
-### Simulator event streaming
+### Simulator scenario import
 
-Prepare MATSim imports with this folder layout:
+Use one folder per scenario:
 
 ```text
-simulator/input/event_files/<scenario>.xml  # one or more events files
-simulator/input/network_file/network.xml   # shared network
+simulator/input/<scenario>/events.xml
+simulator/input/<scenario>/network.xml
 ```
 
-Run `python simulator/scripts/import_playback_sqlite.py` from the repository root.
-The script writes one database per events file to `simulator/output/`, replacing
-only the final `.xml` extension with `.sqlite`. For example, `city.day 1.xml`
-becomes `city.day 1.sqlite`. Defaults use paths beside the script, so running from
-another working directory produces the same outputs. The network is loaded once;
-event limits apply separately to each events file. Existing matching databases
-are replaced on each run.
-
-Coordinates come from the network XML, which must match the link IDs in the events.
-Projected network coordinates require `pyproj` (`python -m pip install pyproj`).
-Use `--network-crs` to override the network CRS when needed. Use `--events` with
-one or more XML files or folders, `--network` to select the shared network
-file, and `--output` to select an output folder. These options also support files
-placed directly in `simulator/input/`.
-
-To create or replace only one scenario database, pass its XML file instead of a folder:
+Run `python simulator/scripts/import_playback_sqlite.py` from the repository
+root. The script creates `simulator/output/<scenario>.sqlite` and
+`<scenario>.import.jsonl`. Defaults are relative to the script, independent of
+the working directory. Scenario folders discover `events.xml` recursively.
+Pass a single events file to import only that scenario:
 
 ```powershell
-python simulator/scripts/import_playback_sqlite.py --events simulator/input/event_files/1_scenario.xml
+python simulator/scripts/import_playback_sqlite.py --events simulator/input/1_scenario/events.xml
 ```
 
-This creates or replaces only `simulator/output/1_scenario.sqlite`. Other event
-files are not imported and their databases remain unchanged.
+`--events` accepts multiple paths. Use `--network` for an explicit shared network;
+with that override, a flat folder of named events XML files is supported.
+For `city.day 1.xml`, the output name is `city.day 1.sqlite`.
+`--output` changes the destination folder. A shared network is parsed once and
+copied into each scenario database.
 
-The importer writes motion records to `agent_events`:
+The importer writes four application tables:
 
-| Columns | Meaning |
+| Table | Contents |
 | --- | --- |
-| `agent_info_rowid` | Original XML event number, including gaps for ignored events |
-| `time`, `agent_id`, `event_type` | Original simulation time in seconds, vehicle ID and event type |
-| `position_x`, `position_y`, `position_z` | Position at `time`, in WGS84 ECEF metres |
-| `direction_x`, `direction_y`, `direction_z` | Unit direction in ECEF; zero when stationary |
-| `speed` | Speed in metres per second |
-| `node_from`, `node_to` | Signed 64-bit node IDs from the network link's `from` and `to` attributes; required |
-| `way_id` | Signed 64-bit OSM way ID from the link's `origid` attribute; required |
+| `nodes` | One row per node, with original XML attributes as columns and `id` as primary key. |
+| `links` | One row per link, with original XML attributes as columns and `id` as primary key. |
+| `network` | Root and container attributes only, distinguished by `record_type`. |
+| `events` | Every event: sequence, time, original type name, optional vehicle/person/link IDs, and movement fields. |
 
-The importer pairs entries with the next movement event for the same vehicle
-when that event exits the same link. It divides the straight-line ECEF distance
-between those positions by the recorded travel time. Network free speed is not
-used. `relativePosition` also supports entry or exit partway along a link.
-Network nodes are placed at zero WGS84 ellipsoid height; terrain height is not
-part of this import. Node IDs identify the link endpoints and are retained even
-when coordinates are missing. Network node IDs must be signed 64-bit integers;
-text IDs and out-of-range IDs cause an import error before databases are replaced.
-The nested link attribute `origid` supplies `way_id`, not the MATSim link's `id`.
-Multiple links may share one OSM way ID. Missing, malformed, or out-of-range
-network IDs cause an import error before databases are replaced. All three ID
-columns use `NOT NULL`. Movement events referencing unknown links fail import.
-The application selects the latest event with `time <= playback`,
-breaking ties by the greatest `agent_info_rowid`, then uses:
+Network records include unused links and isolated nodes. Source IDs remain
+strings. The importer replaces node `x/y/z` with WGS84 ECEF metres
+(`EPSG:4978`). Supplied longitude/latitude attributes remain source values.
+The simulator and client read ECEF directly; neither converts coordinates.
+All network attributes become TEXT columns with their original names, including
+`id`, `from`, `to`, `freespeed`, and `permlanes`. Nested named attributes become
+columns on their owner, such as `origid` and `averageElevation`. Unknown
+attributes are retained. Except for converted `x/y/z` and normalized CRS metadata,
+values keep their original spelling and precision;
+missing values are NULL. Only the metadata table uses the structural
+`record_type` column; node and link rows are identified by `id`. There are no derived OSM IDs, renamed coordinate fields, or import JSON.
 
-```text
-current_position = position + direction * speed * (playback - time)
+All nodes require coordinates; all links require valid endpoints and finite,
+non-negative length and free-flow speed. Install the conversion dependency with:
+
+```powershell
+py -m pip install -r simulator/scripts/requirements.txt
 ```
 
-Link exits store zero speed to stop further movement. Equal entry/exit times
-produce an instantaneous jump to the exit position; the source event order
-selects that exit. Event type 4 removes the agent. Arrival rows are retained even
-when their position is unavailable, with `NULL` position coordinates; readers
-must process removal before using coordinates. Other records without a position
-are skipped and counted in the import summary.
+For projected `x/y`, pass `--network-crs EPSG:3006` if the source is SWEREF 99 TM,
+or use the source `coordinateReferenceSystem` in XML. No source CRS is guessed.
+Explicit `lon/lat` uses WGS84. Source `z` is passed through the CRS transformation;
+for a 2D source CRS it is ellipsoid height in metres, defaulting to zero if absent.
+No vertical datum is inferred. Stored network CRS metadata is normalized to
+`EPSG:4978`. Coordinate conversion runs in bounded batches before publication.
+Regenerate databases imported before this ECEF contract; source-coordinate
+`x/y/z` databases are no longer compatible.
+Duplicate attribute names, metadata names colliding with `record_type`, or names
+within one table differing only in ASCII case fail instead of losing data. XML formatting and
+nested attribute Java class descriptors are not stored.
 
-Entries without a matching exit are excluded from `agent_events` and saved in
-`debug_unmatched_entries`. This separate table contains the source filename,
-event number, original XML attributes as JSON, reason, and the following movement
-event when available. Reasons distinguish `end_of_file`, `event_limit`,
-`next_entry_before_exit`, `exit_link_mismatch` and `missing_vehicle`. For example:
+Every event type is imported, including activities, person departures/arrivals,
+boarding, money, and custom events. `event_type` stores the exact source
+name. Only the explicit event columns are stored; additional event attributes
+are not serialized into a JSON column.
+`vehicle_id` stores the source `vehicle` attribute; `person_id` is separate. Either can be null.
 
-```sql
-SELECT event_index, agent_id, link_id, reason, entry_attributes_json,
-       next_event_attributes_json
-FROM debug_unmatched_entries
-ORDER BY event_index;
+All event types use their source names in the same TEXT `event_type` column;
+there is no numeric whitelist or separate type-name column. For every event
+type, a supplied `link` must identify a network link and a supplied
+`relativePosition` must be finite and between 0 and 1. Omitted attributes remain
+NULL. Missing vehicle IDs do not cause events to be dropped.
+Link validation runs in the importer; no database triggers are installed.
+
+All events require a type and finite timestamp. Equal-time order uses the
+original `event_id`. `--limit-events` counts all source events per file and
+keeps the full network; `--batch-size` controls inserts. The diagnostic sidecar
+is retained for publication compatibility and is empty on successful imports.
+
+Before parsing XML, the importer checks every output database and diagnostics
+destination. It rejects active journal files and busy destinations early.
+Windows also checks for idle handles that prevent replacement. These checks
+are repeated before publication because availability can change during import.
+Progress output reports node/link counts, event counts and simulation time,
+then the indexing, validation, and publication stages.
+
+Each database is built and validated in temporary storage on the destination
+filesystem. Publication replaces the database after its connections close.
+An import or replacement failure preserves the previous database. Close SQLite
+users before replacing a database with an active WAL or journal; the importer
+does not delete those recovery files. Other scenario databases are unchanged.
+
+Verify the importer with:
+
+```powershell
+python -m unittest discover -s tests/simulator -p "test_import_*.py"
 ```
 
-The temporary debug table is implemented entirely in the marked
-`TEMPORARY UNMATCHED-ENTRY DEBUGGING` section of the script. Remove that section
-and the `on_unmatched_entry` argument in `main` to disable it; motion generation
-does not depend on the debug table.
+### Simulator network and event transport
 
-For databases that already contain `edge_id`, rename the column before using the
-updated simulator (or reimport the database):
+The simulator reads the `nodes`, `links`, `network`, and `events` tables from
+scenario databases in `simulator/output/`. Regenerate older databases from XML.
+Network revisions are derived from stored contents; no version tables are added
+to the database.
 
-```sql
-ALTER TABLE agent_events RENAME COLUMN edge_id TO way_id;
+`GET /scenarios/{encoded_name}/network` returns a FlatBuffers `NetworkSnapshot`
+with file identifier `DTNW`, `format_version = 1`, and content type
+`application/vnd.dtcity.network+flatbuffers`. It includes complete ECEF node
+positions, directed links, accessibility, exact source IDs, scenario, and revision.
+Source column tables preserve every original attribute name and TEXT value,
+including unknown attributes and the distinction between NULL and empty text.
+There is no JSON serialization or coordinate conversion in the network path.
+
+The simulator retains one read-only connection and one immutable binary snapshot
+for the active scenario. The first network request builds the snapshot; later
+requests reuse it until a database change, replacement, reload, or scenario switch
+invalidates the cache. In-flight replies retain shared ownership of their bytes.
+The client verifies the response and constructs its runtime network once on the
+HTTP worker, retaining its own aligned snapshot storage for source attributes
+and string views. Event and metadata messages remain JSON.
+
+The shared schema is `src/simulation/network_snapshot.fbs`. CMake uses the
+FlatBuffers package from vcpkg to generate the C++ accessors before building the
+client, simulator, or tests. Update both applications together; the network
+endpoint has no JSON fallback. See the
+[network transport design](docs/simulation_network_streaming.md#http-network-contract).
+
+WebSocket metadata contains a name and its own time range for each scenario.
+Event requests carry `name`, `playback`, `period`, `request_id`,
+`network_revision`, and `replay_from_start`. Normal requests return all events
+in `[playback, playback + period)`. History requests return all events before
+`playback + period`. The client starts at the first event and then requests
+contiguous intervals; each interval has a distinct request ID.
+
+`EventStream` replies carry exact source type names, `event_id`, `time`,
+optional `vehicle_id`/`person_id`/`link_id`, optional `relative_position`,
+and `freeflow_speed` joined from the link on the server. Missing links have
+null speed. Equal-time order uses `event_id`. No geometry is repeated in events.
+Revision mismatches and invalid scenarios/databases return explicit errors.
+
+`simulation::SimulationClient` now owns playback. Call `start(pool, settings)`,
+then `update(frame_arena, PlaybackInput)` to receive a complete `SimulationFrame`.
+`PlaybackInput` supplies the scenario, elapsed frame seconds, play/pause flag,
+and fetch period. The client owns the playback clock; it starts at the first
+source event and pauses when event coverage is missing. Seeks are not supported.
+Metadata, status/errors, and link occupancy are separate APIs. Workers build the
+immutable ECEF network. `SnapshotGenerator` owns person/vehicle replay state,
+applies events on the owner thread, and evaluates vehicle poses without changing
+that state. City owns terrain adjustment, culling, and retained visual data.
+
+Unknown event types, missing required links, and invalid supplied values stop
+playback with the event ID, type, and reason. Registered `personMoney`,
+`personScore`, and `travelled` events are accepted without spatial changes.
+`travelled` requires a person ID; separate arrival/activity events update the
+person's location and activity state. An optional missing
+traffic-entry fraction keeps the vehicle unpositioned until a later event.
+During buffering or failure, city continues to draw the last complete scene;
+camera and UI remain responsive.
+
+`PlaybackSettings` configures the server URL and queue spacing (zero selects
+7.5 m). Node `x/y/z` must contain finite ECEF metres. Source CRS interpretation
+and conversion belong entirely to the importer.
+See the [streaming design](docs/simulation_network_streaming.md).
+
+Scenario metadata is requested after each successful WebSocket handshake,
+including reconnects. The server accepts one WebSocket client at a time; close
+other application copies or the browser viewer before connecting. Development
+servers discover databases under this checkout's `simulator/output` directory.
+
+Test discovery across a rejected connection and a subsequent disconnect with
+an isolated loopback server (no running Simulator is needed):
+
+```powershell
+py tests/simulator/test_metadata_reconnect.py build/Windows/debug-no-asan/tests/city_tests.exe
 ```
 
-The simulator and city application must both use the updated `way_id` stream field.
+Exercise playback startup, contiguous event windows, stale reply rejection,
+and retained scenes on failure through the real HTTP/WebSocket client:
 
-Reimport older databases to add `node_from`, `node_to`, and `way_id` to the motion schema.
-Existing motion rows contain no link IDs from which to recover the new identifiers.
-The simulator reads this schema directly. The client calculates each agent's ECEF position on every frame
-from its latest event position, direction, speed, and elapsed playback time.
-Terrain height and model orientation are applied at the current position.
+```powershell
+py tests/simulator/test_playback_stream.py build/Windows/debug-no-asan/tests/city_tests.exe
+```
 
-The simulator discovers `.sqlite`, `.sqlite3`, and `.db` files in `simulator/database/`.
-Metadata lists their filenames without the final extension as scenario names.
-The client selects a name, and the query worker reads `agent_events` from that file.
-Metadata retains one shared time range from the database loaded in the simulator UI.
-The client sends `ServerUpdate` with the scenario `name`, current
-`playback`, a fetch `period` in seconds, and a `request_id`. Requests are sent on
-seeks and scenario changes, and every half-period (default: 5 seconds).
-
-Replies use `Stream`, echo `request_id`, and contain a chronological `stream`.
-Each event contains `id`, `time`, `event_type`, `position_x`, `position_y`,
-`position_z`, `direction_x`, `direction_y`, `direction_z`, `speed`,
-`node_from_id`, `node_to_id`, and `way_id`.
-Position is in ECEF metres at the event's original `time`; direction is an ECEF
-unit vector (zero when stationary), and speed is in metres per second.
-Arrival position components may be JSON `null`. The simulator forwards stored
-motion values without advancing them to the requested playback time. Node IDs
-are required signed 64-bit JSON integers on every event, including arrivals.
-The city parser stores them in `AgentUpdate`, and `AgentSim::update_slot` copies
-them into `Agent`. Zero is a valid ID. Position calculation continues to use ECEF
-motion. Longitude/latitude endpoint fields are not sent. The required `way_id`
-field matches `osm::Edge::way_id`. Missing or null IDs are rejected by both
-the simulator and client. The existing
-`osm::Edge::id` identifies an individual segment for rendering and picking;
-it is distinct because several segments can belong to the same way.
-A reply includes the latest event strictly before playback for each active agent, plus all events in
-`[playback, playback + period)`. The client buffers future events and applies
-those with `time <= playback`, preserving source order at equal timestamps.
-
-Event type 4 is arrival. Completed agents are excluded from the baseline;
-arrivals in the requested window retire existing client agents without allocating
-new slots. Full replies also remove agents absent from the reconstructed state,
-so missed arrivals cannot retain historical agents. Later trips reuse pool slots
-with fresh handle generations. See [time_sync.md](time_sync.md) for protocol details.
 
 ### Mimalloc and AddressSanitizer
 

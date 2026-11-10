@@ -29,15 +29,6 @@ namespace vulkan
 {
 struct Context;
 }
-namespace neta
-{
-struct NetaState;
-}
-namespace osm
-{
-struct Network;
-}
-
 struct dt_Time
 {
     F64 time_delta_constant_sec;
@@ -74,8 +65,6 @@ struct Context
     io::IO* io;
     dt_Time* time;
     ResourcePool<ui::Camera>* camera_container;
-    ResourcePool<osm::Network>* osm_network_pool;
-    ResourcePool<neta::NetaState>* neta_state_pool;
     city::TileLoadState* tile_load_state;
     city::RoadContext* road_context;
 

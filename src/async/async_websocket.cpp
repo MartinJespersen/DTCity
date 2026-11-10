@@ -1,4 +1,5 @@
-#include "core_inc.hpp"
+#include "diagnostics.hpp"
+#include "base/base_inc.hpp"
 #include "async/async_inc.hpp"
 
 namespace async
@@ -14,6 +15,7 @@ _async_websocket_send_clear(AsyncWebsocketSession* ws_session);
 g_internal void
 _ws_main(AsyncWebsocketSession* ws_session)
 {
+    prof_scope_marker;
     CurlContext* curl_ctx = ws_session->curl_ctx;
     B32 has_outgoing = false;
     os_mutex_scope_r(ws_session->msg_rw_mutex)
@@ -80,11 +82,11 @@ _ws_main(AsyncWebsocketSession* ws_session)
 WebsocketConnection
 async_websocket_start(String8 url)
 {
+    prof_scope_marker;
     Arena* session_arena = arena_alloc();
     Debug_SetName(session_arena, "websocket session arena");
-    AsyncWebsocketSession* ws_session = PushStruct(session_arena, AsyncWebsocketSession);
-    // source_location requires construction rather than zeroed storage.
-    std::construct_at(&ws_session->error);
+    // Value-initialize the session, including the nontrivial error record.
+    AsyncWebsocketSession* ws_session = std::construct_at(PushStructNoZero(session_arena, AsyncWebsocketSession));
     ws_session->arena = session_arena;
     ws_session->msg_rw_mutex = os_rw_mutex_alloc();
     ws_session->msg_read_arena = arena_alloc();
@@ -114,6 +116,7 @@ async_websocket_start(String8 url)
 void
 _async_websocket_connection_end(AsyncWebsocketSession* ws_session)
 {
+    prof_scope_marker;
     if (ws_session == 0)
     {
         return;
@@ -125,13 +128,15 @@ _async_websocket_connection_end(AsyncWebsocketSession* ws_session)
     os_rw_mutex_release(ws_session->msg_rw_mutex);
 
     arena_release(ws_session->msg_read_arena);
-    std::destroy_at(&ws_session->error);
-    arena_release(ws_session->arena);
+    Arena* session_arena = ws_session->arena;
+    std::destroy_at(ws_session);
+    arena_release(session_arena);
 }
 
 bool
 WebsocketConnection::try_send_resv(Arena* arena, String8List* msg_send_list, String8List* msg_recv_list)
 {
+    prof_scope_marker;
     bool connection_established = false;
     for (String8Node* msg_node = msg_send_list->first; msg_node; msg_node = msg_node->next)
     {
@@ -189,6 +194,7 @@ WebsocketConnection::try_send_resv(Arena* arena, String8List* msg_send_list, Str
 g_internal size_t
 _libcurl_ws_read_callback(void* contents, size_t size, size_t nmemb, void* userp)
 {
+    prof_scope_marker;
     size_t total_size = size * nmemb;
     AsyncWebsocketSession* ws_session = (AsyncWebsocketSession*)userp;
     CurlContext* curl_ctx = ws_session->curl_ctx;
@@ -230,6 +236,7 @@ _libcurl_ws_read_callback(void* contents, size_t size, size_t nmemb, void* userp
 g_internal size_t
 _libcurl_ws_write_callback(void* contents, size_t size, size_t nmemb, void* userp)
 {
+    prof_scope_marker;
     AsyncWebsocketSession* ws_session = (AsyncWebsocketSession*)userp;
     os_rw_mutex_take_w(ws_session->msg_rw_mutex);
     defer(os_rw_mutex_drop_w(ws_session->msg_rw_mutex));
@@ -268,6 +275,7 @@ _libcurl_ws_write_callback(void* contents, size_t size, size_t nmemb, void* user
 g_internal AsyncGenericError
 _async_websocket_configure(AsyncWebsocketSession* ws_session)
 {
+    prof_scope_marker;
     CurlContext* curl_ctx = ws_session->curl_ctx;
 
     if (AsyncGenericError error = async_http_configure(ws_session->arena, curl_ctx, ws_session->http_info); error.has_error())

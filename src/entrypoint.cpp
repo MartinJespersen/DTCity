@@ -147,48 +147,15 @@ imgui_debug_window(city::City* city, async::ThreadPool* thread_pool)
     }
     ImGui::Text("Deletetion Queue Free List: %d active", asset_manager->deletion_queue_free_list_count);
     ImGui::Text("ThreadPool pending tasks: %u", thread_pool->pending_task_count.load());
-    city::AgentSim* simulation = {};
+    city::AgentVisualState* simulation = {};
     if (city->agent_system->simulations.item_from_handle(city->agent_system->selected_simulation, &simulation))
     {
-        ImGui::Text("Agents active: %d", simulation->agents_active.item_in_use_count);
+        ImGui::Text("Agents active: %llu", simulation->positioned_entity_count);
     }
     city::tile_load_debug_ui_draw(ctx->tile_load_state, city->tileset_handle);
 
-    // netascore status
-    ImGui::Text("Netascore Status: ");
-    if (city->neta_task_done)
-    {
-        ImGui::Text("Ready");
-    }
-    else
-    {
-        if (city->neta_task_failed)
-        {
-            ImGui::Text("Failed");
-        }
-        else
-        {
-            ImGui::Text("Waiting...");
-        }
-    }
-
-    // osm status
-    ImGui::Text("Osm Status: ");
-    if (city->osm_task_done)
-    {
-        ImGui::Text("Ready");
-    }
-    else
-    {
-        if (city->osm_task_failed)
-        {
-            ImGui::Text("Failed");
-        }
-        else
-        {
-            ImGui::Text("Waiting...");
-        }
-    }
+    ImGui::Text("Scenario roads: %s", city->road_building_done ? "Ready" :
+                city->road_building_started ? "Building" : "Waiting for scenario network");
 
     // camera location
     ImGui::Text("Camera Position: %.2f, %.2f, %.2f", camera->position.x, camera->position.y, camera->position.z);
@@ -216,7 +183,7 @@ imgui_debug_window(city::City* city, async::ThreadPool* thread_pool)
 }
 
 static void
-dt_main_loop(void* ptr)
+dt_main_loop(void*)
 {
     ScratchScope scratch = ScratchScope(0, 0);
 
@@ -279,25 +246,25 @@ dt_main_loop(void* ptr)
         Vec2F64 wgs84 = city::city_area_wgs84_get(city_config);
         Rng2F64 bbox = util::wgs84_bbox_from_btm_right_corner(wgs84.x, wgs84.y, city_config->bbox_width_meters,
                                                               city_config->bbox_height_meters);
-        city::city_init(city, ctx->data_subdirs.data[dt_DataDirType::Cache]);
+        city::city_init(city);
         city->bbox = bbox;
         String8 tileset_path = {};
         if (city_config->tileset_source == city::AreaTilesetSource::Path)
         {
             tileset_path = city_config->tileset_path;
         }
-        city::city_build(city, bbox, tileset_path, city_config->name);
+        city::city_build(city, bbox, tileset_path);
         ////////////////////////////////////////////////////////
     }
 
-    city::Simulation simulator = {};
-    city::SimulationError simulator_connection_error = simulator.start();
-    if (simulator_connection_error.type != city::SimulationErrorType::Success)
+    simulation::SimulationClient simulator = {};
+    simulation::SimulationError simulator_connection_error = simulator.start(ctx->thread_pool);
+    if (simulator_connection_error.type != simulation::SimulationErrorType::Success)
     {
         exit_with_error("Error during simulator setup");
     }
     U32 simulator_scenario_idx = 0;
-    city::RoadOverlayOption neta_overlay_option = city::RoadOverlayOption_None;
+    city::RoadOverlayOption road_overlay_option = city::RoadOverlayOption_Accessibility;
     S32 cur_area_option = 1;
     S32 area_option = cur_area_option;
     B32 area_switch_pending = false;
@@ -310,8 +277,6 @@ dt_main_loop(void* ptr)
     F64 playback_time = 0;
     F64 fetch_period_seconds = 0.5;
     bool playback_running = true;
-    bool agent_snapshot_needed = true;
-    PoolHandle updated_simulation = {};
     while (ctx->running)
     {
         dt_time_update(ctx->io, ctx->time);
@@ -322,6 +287,10 @@ dt_main_loop(void* ptr)
         draw::draw_new_frame();
         ImGui::NewFrame();
         async::thread_pool_main_thread_queue_drain(ctx->thread_pool);
+        // Inactive cities can still have abandoned road jobs. Their GPU results
+        // must be destroyed on this thread instead of pinning old networks.
+        for (city::City& pending_city : city_buf)
+            if (&pending_city != area) city::city_tasks_collect(&pending_city, true);
 
         String8List msg_list = {};
         String8 ws_msg = {};
@@ -334,8 +303,8 @@ dt_main_loop(void* ptr)
         message_frame_counter++;
 
         Vec2U32 framebuffer_dim = {(U32)io_ctx->framebuffer_width, (U32)io_ctx->framebuffer_height};
-        city::ServerUpdate server_update = {.playback = playback_time, .period = fetch_period_seconds};
-        bool playback_changed = false;
+        simulation::PlaybackInput playback_input = {};
+        playback_input.delta_seconds = ctx->time->frame_timestamp_delta_ms / 1'000'000.0;
 
         ImGui::PushFont(nullptr, 18);
         ImGui::PushFont(nullptr, 24.0f);
@@ -344,59 +313,53 @@ dt_main_loop(void* ptr)
 
         ImGui::PushFont(nullptr, 22.0f);
         ImGui::SeparatorText("Scenarios");
+        if (!simulator.get_error().empty()) ImGui::TextWrapped("%s", simulator.get_error().c_str());
         ImGui::PopFont();
 
         // Scenario controls depend on simulator metadata, not on map/model loading.
         {
-            if (simulator_scenario_idx > simulator.metadata.scenarios.size())
+            if (simulator_scenario_idx > simulator.get_metadata().scenarios.size())
             {
                 simulator_scenario_idx = 0;
             }
 
             // Index zero is the UI-only "None" entry; received scenarios start at one.
-            for (U32 scenario_idx = 0; scenario_idx <= simulator.metadata.scenarios.size(); ++scenario_idx)
+            for (U32 scenario_idx = 0; scenario_idx <= simulator.get_metadata().scenarios.size(); ++scenario_idx)
             {
                 const char* scenario_name = "None";
                 if (scenario_idx > 0)
                 {
-                    scenario_name = simulator.metadata.scenarios[scenario_idx - 1].name.c_str();
+                    scenario_name = simulator.get_metadata().scenarios[scenario_idx - 1].name.c_str();
                 }
                 ImGui::PushID((int)scenario_idx);
                 bool selected = simulator_scenario_idx == scenario_idx;
                 bool clicked = ImGui::RadioButton(scenario_name, selected);
                 if (clicked)
                 {
-                    playback_changed = simulator_scenario_idx != scenario_idx;
                     simulator_scenario_idx = scenario_idx;
-                    if (scenario_idx > 0 && playback_changed)
-                    {
-                        playback_time = simulator.metadata.scenarios[scenario_idx - 1].timestamp_start;
-                    }
                 }
                 ImGui::PopID();
             }
 
-            F64 delta_seconds = ctx->time->frame_timestamp_delta_ms / 1'000'000.0;
             if (simulator_scenario_idx > 0)
             {
-                const city::Scenario& scenario = simulator.metadata.scenarios[simulator_scenario_idx - 1];
+                const simulation::Scenario& scenario = simulator.get_metadata().scenarios[simulator_scenario_idx - 1];
                 ImGui::Checkbox("Play", &playback_running);
-                if (playback_running && !playback_changed)
-                {
-                    playback_time = city::simulator_playback_advance(playback_time, delta_seconds,
-                                                                     scenario.timestamp_end);
-                }
-                bool seek = ImGui::SliderScalar("Timestamp", ImGuiDataType_Double, &playback_time,
-                                                &scenario.timestamp_start, &scenario.timestamp_end, "%.3f");
-                playback_changed = playback_changed || seek;
-                server_update.name = scenario.name;
+                ImGui::Text("Timestamp: %.3f / %.3f", playback_time, scenario.timestamp_end);
+                if (simulator.get_status() == simulation::PlaybackStatus::LoadingNetwork)
+                    ImGui::TextUnformatted("Loading scenario network...");
+                else if (simulator.get_status() == simulation::PlaybackStatus::Buffering)
+                    ImGui::TextUnformatted("Buffering events");
+                else if (simulator.get_status() == simulation::PlaybackStatus::Finished)
+                    ImGui::TextUnformatted("Playback complete");
+                playback_input.scenario = scenario.name;
             }
             F64 min_period = 0.1;
             F64 max_period = 60;
             ImGui::SliderScalar("Fetch period (seconds)", ImGuiDataType_Double, &fetch_period_seconds, &min_period,
                                 &max_period, "%.1f");
-            server_update.playback = playback_time;
-            server_update.period = fetch_period_seconds;
+            playback_input.playing = playback_running;
+            playback_input.fetch_period = fetch_period_seconds;
         }
 
         ImGui::PushFont(nullptr, 22.0f);
@@ -413,19 +376,25 @@ dt_main_loop(void* ptr)
         }
 
         ImGui::PushFont(nullptr, 22.0f);
-        ImGui::SeparatorText("NetAScore");
+        ImGui::SeparatorText("Road overlay");
         ImGui::PopFont();
 
         ImGui::SetWindowPos(ImVec2(0, 0));
 
         for (U32 i = 0; i < city::RoadOverlayOption_Count; i++)
         {
-            ImGui::RadioButton(city::road_overlay_option_strs[i], (int*)&neta_overlay_option, (int)i);
+            ImGui::RadioButton(city::road_overlay_option_strs[i], (int*)&road_overlay_option, (int)i);
         }
 
-        if (neta_overlay_option == city::RoadOverlayOption_AgentCount)
+        if (road_overlay_option == city::RoadOverlayOption_Accessibility)
         {
-            ImGui::SliderFloat("Agents at maximum color", &ctx->road_context->agent_count_reference,
+            ImGui::TextUnformatted("Accessibility: 0 (low) to 1 (high)");
+            ImGui::TextColored(ImVec4(0.65f, 0.65f, 0.65f, 1.0f), "Gray: Unavailable");
+        }
+
+        if (road_overlay_option == city::RoadOverlayOption_AgentCount)
+        {
+            ImGui::SliderFloat("Vehicles at maximum color", &ctx->road_context->agent_count_reference,
                                1.0f, 500.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
         }
 
@@ -455,8 +424,6 @@ dt_main_loop(void* ptr)
 
                 city_area_streaming_begin(area, area_config);
                 area_switch_pending = false;
-                // The new area's agent pool needs a fresh complete snapshot.
-                agent_snapshot_needed = true;
             }
         }
 
@@ -480,36 +447,36 @@ dt_main_loop(void* ptr)
                 ui::camera_update(camera, ctx->io, ctx->time->frame_timestamp_delta_ms / 1'000'000,
                                   vec_2s32(io_ctx->framebuffer_width, io_ctx->framebuffer_height), world_camera_enable);
             }
-            city::city_update(area, ctx->thread_pool, neta_overlay_option, framebuffer_dim, area_config);
+            // Publish scenario data before city builds roads or updates selection.
+            simulation::SimulationFrame playback_frame = simulator.update(ctx->arena_frame, playback_input);
+            playback_time = playback_frame.evaluated_time;
+            simulation::NetworkGeometrySnapshot network = simulator.network_geometry();
+            simulation::LinkOccupancyFrame occupancy = simulator.link_occupancy(ctx->arena_frame);
+            if (area_switch_pending)
+            {
+                network = {};
+                occupancy = {};
+            }
+            city::city_update(area, ctx->thread_pool, road_overlay_option, framebuffer_dim, area_config,
+                              network, occupancy);
 
             cesium::TilesetRenderer* tileset = {};
-            city::AgentSim* simulation = {};
+            city::AgentVisualState* simulation = {};
             bool simulation_selected = area->agent_system->simulations.item_from_handle(
                 area->agent_system->selected_simulation, &simulation);
             bool simulation_active = simulation_selected && !area_switch_pending;
-            if (updated_simulation != area->agent_system->selected_simulation)
-                agent_snapshot_needed = true;
-            updated_simulation = area->agent_system->selected_simulation;
             if (ctx->tile_load_state->tileset_pool->item_from_handle(area->tileset_handle, &tileset))
             {
                 if (tileset->destruction_requested) tileset = {};
             }
             else tileset = {};
 
-            // Simulation updates do not depend on model or GPU upload readiness.
-            city::Simulation::Update updates = simulator.update(
-                ctx->arena_frame, server_update, playback_changed || (simulation_active && agent_snapshot_needed));
-            agent_snapshot_needed = !simulation_active;
             if (simulation_active)
             {
                 glm::dmat4 ecef_to_local = tileset ? tileset->ecef_to_local : glm::dmat4(1.0);
                 area->agent_system->update(*simulation, camera, agent_hover_icon_mesh_handle, tileset,
-                                           updates.updates, updates.agents_clear, updates.snapshot_received,
-                                           area->all_agent_scale_factor, ecef_to_local, playback_time);
+                                           playback_frame, area->all_agent_scale_factor, ecef_to_local);
             }
-            ctx->road_context->agent_counts_update(area->road,
-                                                   simulation_selected ? &simulation->agent_count_by_way : nullptr);
-
             // Build every ImGui window before render_frame ends the ImGui frame.
             imgui_debug_window(area, ctx->thread_pool);
             Debug_ArenaWindow();
@@ -524,6 +491,7 @@ dt_main_loop(void* ptr)
         ImGui::EndFrame();
         Debug_Frame_End();
     }
+    simulator.stop();
     // Finish queued work before releasing city and renderer resources in every build.
     for (;;)
     {

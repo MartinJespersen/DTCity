@@ -64,6 +64,9 @@ In the src directory all sub-directories are layers that are all responsible for
 # Verification
 - make sure to resolve clangd suggestions.
 
+# Tools
+- SuperluminalCmd.exe for profiling
+
 # My Setup
 - I use ubuntu 24.04 and Windows 11 in development.
 - I use the Zed editor: https://zed.dev/docs

@@ -72,8 +72,8 @@ using mat4 = glm::mat<4, 4, float, glm::packed_highp>;
 #endif
 
 const uint road_corner_count = 4;
-const uint road_option_count = 5;
-const uint road_overlay_agent_count = 5;
+const uint road_option_count = 2;
+const uint road_overlay_agent_count = 2;
 const uint frustum_plane_count = 6;
 
 // Shared by the tile hierarchy and per-mesh triangle trees. Node zero is the root.
@@ -236,21 +236,23 @@ struct SHADER_ALIGN(8) Bounds
 
 struct RoadInfo
 {
-    float options[road_option_count];
+    float accessibility;
+    uint has_accessibility;
+    uint _padding[3];
 };
 
-struct WayAgentCount
+struct LinkAgentCount
 {
     uint agent_count;
 };
 
 struct SHADER_ROOT RoadSegmentCorners
 {
-    SHADER_EDGE_ID edge_id;
+    SHADER_EDGE_ID object_id;
     SHADER_ALIGN(8)
     SHADER_ROAD_POINT corners[road_corner_count];
     RoadInfo road_info;
-    uint way_index; // Index zero is the empty count slot, independent of OSM way ID zero.
+    uint link_index; // Zero-based scenario link index, independent of BVH segment order.
 };
 
 #ifdef __cplusplus
@@ -288,12 +290,12 @@ static_assert(alignof(Bounds) == 8);
 static_assert(alignof(Frustum) == 16);
 static_assert(alignof(RoadInfo) == 4);
 static_assert(sizeof(RoadInfo) == 20);
-static_assert(sizeof(WayAgentCount) == 4);
-static_assert(alignof(WayAgentCount) == 4);
+static_assert(sizeof(LinkAgentCount) == 4);
+static_assert(alignof(LinkAgentCount) == 4);
 static_assert(sizeof(RoadSegmentCorners) == 64);
 static_assert(offsetof(RoadSegmentCorners, corners) == 8);
 static_assert(offsetof(RoadSegmentCorners, road_info) == 40);
-static_assert(offsetof(RoadSegmentCorners, way_index) == 60);
+static_assert(offsetof(RoadSegmentCorners, link_index) == 60);
 } // namespace shader
 #endif
 

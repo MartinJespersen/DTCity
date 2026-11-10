@@ -1,6 +1,5 @@
 #pragma once
 
-#include "neta.hpp"
 #include "road.hpp"
 #include "tessellation.hpp"
 #include "agent.hpp"
@@ -14,6 +13,7 @@ struct gltfw_Vertex3D;
 namespace cesium
 {
 struct TileDrawBatch;
+struct TilesetRenderer;
 }
 
 namespace city
@@ -24,8 +24,6 @@ static_assert(sizeof(RoadSegmentCorners) == 64, "size of road segment might not 
 enum class AsyncTaskType : U32
 {
     None,
-    Neta,
-    Osm,
     Road,
     CarSim,
 };
@@ -38,8 +36,6 @@ struct AsyncCityTask
     AsyncTaskType type;
     union
     {
-        async::AsyncTaskStatus<neta::NetaLoadTask>* neta;
-        async::AsyncTaskStatus<osm::NetworkLoadTask>* osm;
         async::AsyncTaskStatus<RoadBuildTask>* road;
         async::AsyncTaskStatus<city::AgentModelLoadTask>* agent_sim_task;
     };
@@ -90,11 +86,6 @@ struct City
 
     String8 tileset_url;
     Rng2F64 bbox;
-    String8 cache_path;
-    bool neta_task_done;
-    bool neta_task_failed;
-    bool osm_task_done;
-    bool osm_task_failed;
     bool road_building_started;
     bool road_building_done;
     bool agent_creation_started;
@@ -102,44 +93,40 @@ struct City
     bool no_gui_focus;
 
     PoolHandle road;
-    RoadBuildInput road_input;
+    // Constructed in the city allocator; the snapshot retains scenario storage.
+    RoadBuildInput* road_input;
     AgentSystem* agent_system;
     F32 all_agent_scale_factor;
-    PoolHandle neta_state;
 
     // handles
-    PoolHandle osm_network;
     PoolHandle camera_handle;
     PoolHandle tileset_handle;
 
     // async
     AsyncCityTaskList task_list;
+    // Observer only; the task list collects completed and stale jobs.
+    async::AsyncTaskStatus<RoadBuildTask>* road_build_task;
 };
 
 // global
 
-g_internal AsyncCityTask*
-_cache_and_parse_osm_json(Arena* arena, async::ThreadPool* thread_pool, osm::NetworkCache cache, Rng2F64 bbox);
-
-g_internal render::SamplerInfo
-sampler_from_cgltf_sampler(gltfw_Sampler sampler);
-
-g_internal async::AsyncTaskContinuation<AgentModelLoadTask>
-agent_models_load_task(async::ThreadInfo info, async::AsyncTaskStatus<AgentModelLoadTask>* status);
-
 void
-city_build(City* city, Rng2F64 bbox, String8 tileset_url, String8 area);
+city_build(City* city, Rng2F64 bbox, String8 tileset_url);
 void
 city_area_streaming_begin(City* city, const AreaConfig* area_config);
 B32
 city_area_streaming_end(City* city);
 void
-city_update(City* city, async::ThreadPool* thread_pool, RoadOverlayOption neta_overlay_option, Vec2U32 framebuffer_dim,
-            const AreaConfig* city_config);
+city_update(City* city, async::ThreadPool* thread_pool, RoadOverlayOption road_overlay_option, Vec2U32 framebuffer_dim,
+            const AreaConfig* city_config, const simulation::NetworkGeometrySnapshot& network,
+            const simulation::LinkOccupancyFrame& occupancy);
 void
-city_init(City* city, String8 cache_path);
+city_init(City* city);
 void
 city_release(City* city);
+// Poll on the main thread, including inactive cities, to release completed GPU work safely.
+void
+city_tasks_collect(City* city, bool publish_results);
 
 // coordinates from str list
 
@@ -147,8 +134,16 @@ g_internal Rng3F32
 _agent_world_bounds_from_transform(Rng3F32 model_bounds, glm::mat4 model_transform);
 
 // helpers
+g_internal render::SamplerInfo
+sampler_from_cgltf_sampler(gltfw_Sampler sampler);
+
+g_internal async::AsyncTaskContinuation<AgentModelLoadTask>
+agent_models_load_task(async::ThreadInfo info, async::AsyncTaskStatus<AgentModelLoadTask>* status);
+
 g_internal void
-_city_tasks_collect(City* city, bool publish_results);
+_city_roads_reset(City* city);
+
 g_internal void
-_city_tile_batch_draw(City* city, cesium::TileDrawBatch* batch, RoadOverlayOption overlay_option);
+_city_tile_batch_draw(City* city, cesium::TilesetRenderer* tileset, cesium::TileDrawBatch* batch,
+                      RoadOverlayOption overlay_option);
 } // namespace city

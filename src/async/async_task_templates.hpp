@@ -9,19 +9,45 @@ namespace async
 
 template <typename T>
 void
-AsyncTaskStatus<T>::add_error()
+AsyncTaskStatus<T>::add_error() noexcept
 {
+    if (has_flag(this->ext_type, ExtensionType::Http) && this->http_ext->error.has_error())
+        this->add_error(this->http_ext->error);
+    else
+        this->add_error(S("Task failed without an error description"));
+}
+template <typename T>
+void
+AsyncTaskStatus<T>::add_error(String8 message) noexcept
+{
+    // Keep the first terminal cause; the caller's string may be scratch memory.
+    if (this->error_message.size == 0)
+        this->error_message = push_str8_copy(this->allocator.arena,
+            message.size ? message : S("Task failed without an error description"));
     this->error = true;
 }
 template <typename T>
 void
-AsyncTaskStatus<T>::add_error(const AsyncGenericError& new_error)
+AsyncTaskStatus<T>::add_error(const AsyncGenericError& new_error) noexcept
 {
-    if (has_flag(this->ext_type, ExtensionType::Http))
+    if (has_flag(this->ext_type, ExtensionType::Http) && &new_error != &this->http_ext->error)
     {
         this->http_ext->error_attach(new_error);
     }
-    this->add_error();
+    Arena* arena = this->allocator.arena;
+    ScratchScope scratch = ScratchScope(&arena, 1);
+    String8 message = str8((U8*)new_error.error_str.data(), new_error.error_str.size());
+    if (message.size == 0)
+    {
+        if (new_error.result == AsyncResult::HttpError)
+            message = push_str8f(scratch.arena, "HTTP request failed with status %u", new_error.error_code);
+        else if (new_error.result == AsyncResult::TimeoutError)
+            message = S("HTTP task timed out");
+        else
+            message = push_str8f(scratch.arena, "Async operation failed (category %u, code %u)",
+                (U32)new_error.result, new_error.error_code);
+    }
+    this->add_error(message);
 }
 
 template <typename T>
@@ -76,7 +102,7 @@ async_task_run(AsyncTaskStatus<T>* task_status, ThreadPool* thread_pool, WorkerT
     B32 scheduled = thread_pool_push(thread_pool, &task_ext, us_delay);
     if (!scheduled)
     {
-        task_status->add_error();
+        task_status->add_error(S("Could not schedule task: thread pool is stopped or has no workers"));
         if (has_flag(task_status->ext_type, ExtensionType::Http))
         {
             _curl_context_cleanup(task_status->http_ext->curl_ctx);
@@ -98,7 +124,8 @@ async_task_take_completed(AsyncTaskStatus<T>* task)
         B32 errored = task->error;
         if (errored)
         {
-            ERROR_LOG("Error in task: %.*s", str8_varg(task->task_name));
+            String8 message = task->error_message.size ? task->error_message : S("No error description provided");
+            ERROR_LOG("Error in task: %.*s: %.*s", str8_varg(task->task_name), str8_varg(message));
         }
         if (has_flag(task->ext_type, ExtensionType::Http))
         {
@@ -117,6 +144,33 @@ async_task_take_completed(AsyncTaskStatus<T>* task)
     }
 
     return result;
+}
+
+template <typename T>
+void
+async_task_retire(AsyncTaskStatus<T>* task)
+{
+    if (!task) return;
+    if (auto completed = async_task_take_completed(task)) return;
+    ThreadPool* pool = task->thread_pool;
+    pool->retired_task_count.fetch_add(1, std::memory_order_release);
+    WorkerItem collector(task, _async_task_retire_collect<T>);
+    B32 scheduled = thread_pool_push(pool, &collector);
+    AssertAlways(scheduled); // Caller transfers ownership before pool shutdown.
+}
+
+template <typename T>
+WorkerResult
+_async_task_retire_collect(ThreadInfo info, WorkerData data)
+{
+    auto* task = (AsyncTaskStatus<T>*)data;
+    if (auto completed = async_task_take_completed(task))
+    {
+        completed.reset();
+        info.thread_pool->retired_task_count.fetch_sub(1, std::memory_order_release);
+        return {};
+    }
+    return {WorkerItem(task, _async_task_retire_collect<T>), 10'000};
 }
 
 template <typename T>

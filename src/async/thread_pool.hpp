@@ -55,6 +55,7 @@ struct ThreadPool
     std::atomic<U64> work_generation;
     std::atomic<U32> in_flight_count;
     std::atomic<U32> pending_task_count;
+    std::atomic<U32> retired_task_count;
     Buffer<OS_Handle> thread_handles;
     Heap<WorkerItem>* timer_min_heap;
     Queue<WorkerItem>* mpmc_queue;

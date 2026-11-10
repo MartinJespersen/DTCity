@@ -60,7 +60,7 @@ AsyncTaskStatus<T>::http_reconfigure(HttpInfo* http_info)
 {
     if (!has_flag(this->ext_type, ExtensionType::Http))
     {
-        this->add_error();
+        this->add_error(S("HTTP extension is not configured"));
         return true;
     }
 
@@ -171,7 +171,7 @@ _http_main(ThreadInfo thread_info, AsyncTaskStatus<T>* task_status)
         }
         if (found_msg == false)
         {
-            task_status->add_error();
+            task_status->add_error(S("HTTP transfer completed without a result"));
             return {};
         }
 

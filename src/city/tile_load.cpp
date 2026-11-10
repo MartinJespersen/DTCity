@@ -19,12 +19,11 @@
 #include "render/render.hpp"
 #include "draw/draw.hpp"
 #include "misc/misc_inc.hpp"
-#include "lib_wrappers/lib_wrappers_inc.hpp"
 #include "gltfw/gltfw.hpp"
-#include "osm/osm.hpp"
 #include "cesium/cesium_tileset.hpp"
 #include "city/city_inc.hpp"
 #include "city/tile_bvh.hpp"
+#include "city/tile_road_state.hpp"
 #include "city/city.hpp"
 #include "city/tessellation.hpp"
 #include "entrypoint.hpp"
@@ -146,6 +145,9 @@ tile_load_update(TileLoadState* state, PoolHandle tileset_handle, PoolHandle bvh
     tileset_exists = tileset_exists && !tileset->destruction_requested;
     if (tileset_exists)
     {
+        // Only tracked reprocess tasks may borrow a road BVH. Cesium's initial
+        // tile jobs keep the original surface and do not retain raw road data.
+        _tile_load_road_binding_update(tileset, road_building_done ? bvh_handle : PoolHandle{});
         cesium::tileset_update_view(tileset, camera_handle, delta_time);
     }
 
@@ -160,22 +162,9 @@ tile_load_update(TileLoadState* state, PoolHandle tileset_handle, PoolHandle bvh
 
     if (road_building_done)
     {
-        if (tileset->tile_mesh_processor.func == 0)
-        {
-            RoadBvh* bvh = {};
-            B32 bvh_exists = state->polygon_bvh_pool->item_from_handle(bvh_handle, &bvh);
-            Assert(bvh_exists);
-
-            cesium::TileMeshProcessor mesh_processor = {_tile_load_road_mesh_process, bvh};
-            cesium::tileset_tile_mesh_processor_set(tileset, mesh_processor);
-            // Installing classification inputs invalidates previously loaded meshes.
-            tileset->tile_mesh_processor_generation.fetch_add(1, std::memory_order_release);
-        }
-
         B32 road_overlay_enabled = road_overlay_option != RoadOverlayOption_None;
         // Overlay selection changes rendering, not the classification inputs.
         (void)road_overlay_changed;
-        cesium::tileset_tile_mesh_processor_enabled_set(tileset, road_overlay_enabled);
         if (road_overlay_enabled)
         {
             U64 mesh_processor_generation = tileset->tile_mesh_processor_generation.load(std::memory_order_acquire);
@@ -334,31 +323,11 @@ _tile_load_task_completions_update(TileLoadState* state)
     // Finish jobs whose commands are done executing on the GPU.
     for (cesium::TileRenderResources* tile = state->gpu_work_stack; tile; tile = tile->gpu_work_done_next)
     {
-        tile->tile_mesh_processor_generation = tile->tile_mesh_processor_pending_generation;
-        tile->tile_mesh_processor_pending_generation = 0;
-
-        for (cesium::TileDrawBatch* batch = tile->batch_first; batch; batch = batch->next)
-        {
-            if (batch->has_load_replacement.load())
-            {
-                // Publish both parts together, after all mesh uploads have completed.
-                for (U32 part = 0; part < ArrayCount(batch->mesh_bvh_entries); ++part)
-                {
-                    TileMeshBvhEntry& entry = batch->mesh_bvh_entries[part];
-                    TileMeshBvhEntry& replacement = batch->mesh_bvh_entries_load_temp[part];
-                    render::handle_destroy_deferred(entry.mesh.vertex_buffer_handle);
-                    render::handle_destroy_deferred(entry.mesh.index_buffer_handle);
-                    render::handle_destroy_deferred(entry.triangle_bvh_buffer);
-                    replacement.handle = entry.handle;
-                    replacement.query_enabled = entry.query_enabled;
-                    entry = replacement;
-                    if (tile->tile_bvh)
-                        tile->tile_bvh->replace(entry);
-                    replacement = {};
-                }
-                batch->has_load_replacement.store(false);
-            }
-        }
+        cesium::TilesetRenderer* tileset = {};
+        U64 current_generation = 0;
+        if (state->tileset_pool->item_from_handle(tile->tileset_handle, &tileset) && !tileset->destruction_requested)
+            current_generation = tileset->tile_mesh_processor_generation.load(std::memory_order_acquire);
+        _tile_load_road_mesh_publish(tile, current_generation);
     }
     state->gpu_work_stack = {};
 
@@ -379,15 +348,6 @@ _tile_load_deallocated_tiles_release(TileLoadState* state)
             cesium::tileset_render_resources_release(tile);
         }
     }
-}
-
-g_internal B32
-_tile_load_road_mesh_process(Arena* arena, Buffer<render::TileVertex> vertices, Buffer<U32> indices, void* user_data,
-                             render::TileMeshParts* out_mesh)
-{
-    RoadBvh* bvh = (RoadBvh*)user_data;
-    B32 result = city::tesselate_roads(arena, vertices, indices, *bvh, out_mesh);
-    return result;
 }
 
 g_internal void

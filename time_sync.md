@@ -1,3 +1,47 @@
+# Current playback timing
+
+`simulation::SimulationClient` owns the playback clock, transport, event buffers,
+and contiguous coverage. `update(frame_arena, PlaybackInput)` accepts elapsed
+frame seconds and play/pause controls rather than an absolute target time.
+Playback starts at the first source event with empty person/vehicle state;
+seeks are not supported in this revision.
+
+Setup downloads the complete ECEF network and builds lookup maps on a worker.
+The importer owns coordinate conversion. `SnapshotGenerator` retains a fixed
+immutable network reference and owns `ReplayState`, including the applied-event
+cursor. All event mutations run on the scenario owner thread.
+
+Windows start at the previous exclusive end. Each request has a distinct ID;
+only one is outstanding. Two owned buffers allow prefetch while future events
+remain in the current window. Empty replies advance coverage. All events through
+the evaluated time, including equal-time events, are applied in `(time,event_id)`
+order before poses are published. The last event is applied at the scenario's
+final timestamp, then the clock stops.
+
+If a long frame exceeds both buffered windows, playback consumes the covered
+prefix and stops immediately before its exclusive end. This frees the prefetch
+slot without applying an incomplete group of events at the boundary.
+
+`SnapshotGenerator::evaluate()` is const and computes positions in frame storage
+from original event anchors, link free-flow speed, declared length, and queue
+spacing. It does not integrate positions from previous frames. Initially only
+positioned vehicles produce poses; people remain replay records.
+
+Missing coverage freezes the clock and returns unavailable output. Resumption
+discards elapsed buffering time. Unknown types, missing required network state,
+and invalid supplied values stop advancement and report event ID, type, and
+reason. No partial frame or occupancy is published after an event failure.
+
+City copies complete frames into its visual cache and keeps drawing those copies
+during buffering or errors. It retains no frame-arena pointers. A valid empty
+ready frame clears the scene. Terrain adjustment never changes replay state.
+Camera and UI updates continue independently of event delivery.
+
+See [the full design](docs/simulation_network_streaming.md) for the contracts,
+queue rules, error policy, and migration history.
+
+## Historical timing notes
+
 # Time Sync Between Client and Server
 Different scenarios:
 - Real-time scenarios

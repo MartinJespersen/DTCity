@@ -95,9 +95,9 @@ road_tile_rendering(render::MappedHandle<void> mapped_camera_handle, TilePipelin
             .buffer = node->road_segment_alloc.buffer,
             .range = node->road_segment_alloc.size,
         };
-        VkDescriptorBufferInfo way_agent_count_info = {
-            .buffer = node->way_agent_count_alloc.buffer,
-            .range = node->way_agent_count_alloc.size,
+        VkDescriptorBufferInfo link_agent_count_info = {
+            .buffer = node->link_agent_count_alloc.buffer,
+            .range = node->link_agent_count_alloc.size,
         };
         VkWriteDescriptorSet push_writes[] = {
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -109,7 +109,7 @@ road_tile_rendering(render::MappedHandle<void> mapped_camera_handle, TilePipelin
              .dstBinding = 2,
              .descriptorCount = 1,
              .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-             .pBufferInfo = &way_agent_count_info},
+             .pBufferInfo = &link_agent_count_info},
         };
         cmd_push_descriptor_set_khr(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline_layout, 0,
                                     ArrayCount(push_writes), push_writes);

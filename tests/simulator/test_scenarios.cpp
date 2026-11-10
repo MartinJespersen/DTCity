@@ -21,13 +21,10 @@ TEST_CASE("Simulator discovers database filenames and selects the requested data
         int result = sqlite3_open((char*)paths[index].str, &db);
         defer(sqlite3_close(db));
         REQUIRE(result == SQLITE_OK);
-        const char* schema =
-            "CREATE TABLE agent_events(agent_info_rowid INTEGER PRIMARY KEY, time REAL, event_type INTEGER, "
-            "agent_id TEXT, position_x REAL, position_y REAL, position_z REAL, "
-            "direction_x REAL, direction_y REAL, direction_z REAL, speed REAL, node_from INTEGER, node_to INTEGER, way_id INTEGER);";
-        result = sqlite3_exec(db, schema, NULL, NULL, NULL);
+        result = sqlite3_exec(db, transport_fixture, NULL, NULL, NULL);
         REQUIRE(result == SQLITE_OK);
-        String8 insert = push_str8f(arena, "INSERT INTO agent_events VALUES (1,10,1,'%llu',100,200,300,1,0,0,5,9007199254740993,-9,1190023434)", index);
+        String8 insert = push_str8f(arena, "DELETE FROM events; INSERT INTO events VALUES "
+            "(1,%llu,'entered link','%llu','road',NULL,NULL)", 10 + index, index);
         result = sqlite3_exec(db, (char*)insert.str, NULL, NULL, NULL);
         REQUIRE(result == SQLITE_OK);
     }
@@ -60,9 +57,11 @@ TEST_CASE("Simulator discovers database filenames and selects the requested data
         int result = sqlite3_open_v2((char*)path.str, &db, SQLITE_OPEN_READONLY, NULL);
         defer(sqlite3_close(db));
         REQUIRE(result == SQLITE_OK);
-        city::ServerUpdate update = {.name = std::string((char*)expected_names[index].str, expected_names[index].size),
-                                    .playback = 10, .period = 1};
-        String8 reply = simulator_event_window_reply(arena, db, update, index);
+        simulation::ServerUpdate update = {.name = std::string((char*)expected_names[index].str, expected_names[index].size),
+                                    .playback = (F64)(10 + index), .period = 1};
+        String8 revision = simulator_network_revision(arena, db);
+        update.network_revision.assign((char*)revision.str, revision.size);
+        String8 reply = simulator_event_window_reply(arena, db, update, index, revision);
         REQUIRE(reply.size > 0);
         yyjson_doc* doc = yyjson_read((char*)reply.str, reply.size, 0);
         defer(yyjson_doc_free(doc));
@@ -72,7 +71,7 @@ TEST_CASE("Simulator discovers database filenames and selects the requested data
         size_t event_count = yyjson_arr_size(events);
         REQUIRE(event_count == 1);
         yyjson_val* event = yyjson_arr_get(events, 0);
-        yyjson_val* id = yyjson_obj_get(event, "id");
+        yyjson_val* id = yyjson_obj_get(event, "vehicle_id");
         const char* actual_id = yyjson_get_str(id);
         String8 expected_id = push_str8f(arena, "%llu", index);
         CHECK(std::string_view(actual_id) == std::string_view((char*)expected_id.str, expected_id.size));
@@ -93,11 +92,11 @@ TEST_CASE("Simulator discovers database filenames and selects the requested data
     simdjson::ondemand::object object;
     error = doc.get_object().get(object);
     REQUIRE(error == simdjson::SUCCESS);
-    city::SimulationMetadata metadata = {};
-    error = city::simulator_metadata_from_json(object, &metadata);
+    simulation::SimulationMetadata metadata = {};
+    error = simulation::simulation_metadata_from_json(object, &metadata);
     REQUIRE(error == simdjson::SUCCESS);
     REQUIRE(metadata.scenarios.size() == ArrayCount(expected_names));
-    for (const city::Scenario& scenario : metadata.scenarios)
+    for (const simulation::Scenario& scenario : metadata.scenarios)
     {
         U64 matches = 0;
         for (String8 expected : expected_names)
@@ -105,6 +104,9 @@ TEST_CASE("Simulator discovers database filenames and selects the requested data
             if (scenario.name == std::string_view((char*)expected.str, expected.size)) ++matches;
         }
         CHECK(matches == 1);
+        F64 expected_time = scenario.name == "city.day 1" ? 10 : scenario.name == "town" ? 11 : 12;
+        CHECK(scenario.timestamp_start == expected_time);
+        CHECK(scenario.timestamp_end == expected_time);
     }
 }
 

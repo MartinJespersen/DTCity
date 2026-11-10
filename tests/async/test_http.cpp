@@ -68,10 +68,17 @@ TEST_CASE("HTTP failures stop at their retry budget and preserve the error")
     {
         next = async::_http_main<U32>({}, task.get());
         ++iterations;
+        if (next.func)
+        {
+            CHECK_FALSE(task->error);
+            CHECK(task->error_message.size == 0); // Retriable errors are not terminal task failures.
+        }
     } while (next.func && iterations < 16);
     CHECK(next.func == nullptr);
     CHECK(iterations == 6); // Initial attempt plus two retries, then a full-task retry and two more.
     CHECK(task->error);
+    CHECK(str8_match(task->error_message,
+        str8((U8*)http->error.error_str.data(), http->error.error_str.size()), 0));
     CHECK(http->cur_task_retry_count == 1);
     CHECK(http->cur_http_retry_count == 2);
     if (callback_failure)
@@ -118,6 +125,8 @@ TEST_CASE("HTTP setup failures and rejected scheduling release allocator objects
         auto completed = async::async_task_take_completed(result.task_state);
         REQUIRE(completed);
         CHECK(completed->error);
+        CHECK(str8_match(completed->error_message,
+            S("Could not schedule task: thread pool is stopped or has no workers"), 0));
         CHECK(*completed->user_data == 0);
         completed.reset();
         CHECK(destroyed == 1);

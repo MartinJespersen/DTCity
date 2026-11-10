@@ -20,8 +20,8 @@ using namespace simdjson;
 #include "resource_paths.cpp"
 #include "scenarios.cpp"
 
-#include "city/simulator_shared_interface.hpp"
-#include "city/simulator_shared_interface.cpp"
+#include "simulation/protocol.hpp"
+#include "simulation/protocol.cpp"
 
 #define NK_INCLUDE_FIXED_TYPES
 #define NK_INCLUDE_STANDARD_IO
@@ -54,6 +54,9 @@ using namespace simdjson;
 
 #include <civetweb.h>
 
+static int
+server_network_handler(struct mg_connection* conn, void* cbdata);
+
 static void*
 _server_thread_init(const struct mg_context* context, int thread_type);
 static void
@@ -63,7 +66,9 @@ _server_thread_exit(const struct mg_context* context, int thread_type, void* thr
 #include <yyjson.h>
 #include "event_snapshot.hpp"
 #include "event_worker.hpp"
+#include "network_snapshot.cpp"
 #include "event_snapshot.cpp"
+#include "scenario_database.cpp"
 #include "event_worker.cpp"
 #include "metadata.cpp"
 
@@ -72,7 +77,6 @@ _server_thread_exit(const struct mg_context* context, int thread_type, void* thr
 #define MAX_VERTEX_BUFFER (4 * 1024 * 1024)
 #define MAX_ELEMENT_BUFFER (1 * 1024 * 1024)
 #define SERVER_PORT 8080
-#define MAX_STATUS_TEXT 8192
 #define MAX_PATH_TEXT 1024
 #define DEFAULT_DB_PATH "simulator/output/1_scenario.sqlite"
 #define CUSTOM_FONT_PATH "simulator/fonts/segoeuithis.ttf"
@@ -92,19 +96,18 @@ struct websocket_server
     char requested_name[1024];
     F64 requested_playback;
     F64 requested_period;
+    char requested_revision[128];
+    bool requested_history;
     U64 request_id;
     bool request_pending;
     OS_Handle mutex;
-    char last_received[MAX_STATUS_TEXT];
-    char last_sent[MAX_STATUS_TEXT];
+    SimulatorScenarioDatabase* database;
     char status_line[256];
 };
 
 struct vehicle_stream
 {
     U64 frames_sent;
-    Arena* preview_arena;
-    char* last_snapshot_preview;
 };
 
 struct playback_db
@@ -213,6 +216,7 @@ server_unlock(struct websocket_server* server)
 static void
 _server_playback_range_update(struct websocket_server* server, struct playback_db* playback_db)
 {
+    server->database->invalidate();
     // Websocket callbacks read this snapshot without accessing SQLite on their thread.
     server_lock(server);
     // A database reload invalidates replies computed from the previous file.
@@ -345,7 +349,6 @@ server_send_text(struct websocket_server* server, const char* text, U64 stream_g
     }
     if (sent > 0 && (size_t)sent == text_length)
     {
-        copy_status(server->last_sent, sizeof(server->last_sent), text);
         server_unlock(server);
         return true;
     }
@@ -353,6 +356,43 @@ server_send_text(struct websocket_server* server, const char* text, U64 stream_g
     server->client_connection = NULL;
     server_unlock(server);
     return false;
+}
+
+static int
+server_network_handler(struct mg_connection* conn, void* cbdata)
+{
+    auto* server = (websocket_server*)cbdata;
+    const mg_request_info* request = mg_get_request_info(conn);
+    Arena* arena = arena_alloc();
+    defer(arena_release(arena));
+    SimulatorNetworkReply reply = {};
+    // CivetWeb already decodes the URI; never decode it a second time.
+    std::string_view uri = request->local_uri_raw ? request->local_uri_raw : "";
+    const std::string_view prefix = "/scenarios/", suffix = "/network";
+    bool valid_route = uri.starts_with(prefix) && uri.ends_with(suffix) && uri.size() > prefix.size() + suffix.size();
+    String8 name = {};
+    if (valid_route)
+    {
+        std::string_view selected = uri.substr(prefix.size(), uri.size() - prefix.size() - suffix.size());
+        name = str8((U8*)selected.data(), selected.size());
+    }
+    if (strcmp(request->request_method, "GET") != 0)
+        reply = simulator_network_error_reply(arena, name, "method_not_allowed", 405);
+    else if (!valid_route)
+        reply = simulator_network_error_reply(arena, name, "unknown_route", 404);
+    else
+    {
+        String8 directory = simulator_database_directory_get(arena);
+        String8 path = simulator_scenario_path_find(arena, directory, name);
+        reply = server->database->network_reply(arena, path, name);
+    }
+    if (!reply.body.size) reply = simulator_network_error_reply(arena, name, "network_response_failed", 500);
+    mg_printf(conn, "HTTP/1.1 %d %s\r\nContent-Type: application/vnd.dtcity.network+flatbuffers\r\n"
+                   "Content-Length: %llu\r\nConnection: close\r\n\r\n",
+              reply.status, reply.status == 200 ? "OK" : "Error", reply.body.size);
+    // reply.owner keeps cached bytes alive while another worker switches scenarios.
+    mg_write(conn, reply.body.str, reply.body.size);
+    return reply.status;
 }
 
 static int
@@ -444,17 +484,10 @@ server_websocket_data_handler(struct mg_connection* conn, int bits, char* data, 
 
     if (opcode == MG_WEBSOCKET_OPCODE_TEXT)
     {
-        // The callback data has an explicit length and need not be null-terminated.
-        size_t copy_len = Min(data_len, sizeof(server->last_received) - 1);
-        server_lock(server);
-        MemoryCopy(server->last_received, data, copy_len);
-        server->last_received[copy_len] = '\0';
-        server_unlock(server);
-
         ondemand::parser parser;
         ondemand::document doc;
         String8 msg = str8((U8*)data, data_len);
-        error_code json_error = city::simulator_prepare_json_doc(scratch.arena, msg, parser, doc);
+        error_code json_error = simulation::simulation_prepare_json_doc(scratch.arena, msg, parser, doc);
         if (json_error)
         {
             return 0;
@@ -468,9 +501,9 @@ server_websocket_data_handler(struct mg_connection* conn, int bits, char* data, 
             return 0;
         }
         int sent = 0;
-        switch ((city::SimulationMessageKind)msg_id)
+        switch ((simulation::SimulationMessageKind)msg_id)
         {
-            case city::SimulationMessageKind::MetadataRequest:
+            case simulation::SimulationMessageKind::MetadataRequest:
             {
                 String8 directory = simulator_database_directory_get(scratch.arena);
                 F64 timestamp_start = 0;
@@ -490,12 +523,13 @@ server_websocket_data_handler(struct mg_connection* conn, int bits, char* data, 
                 return sent > 0 ? 1 : 0;
             };
             break;
-            case city::SimulationMessageKind::ServerUpdate:
+            case simulation::SimulationMessageKind::ServerUpdate:
             {
-                city::ServerUpdate update = {};
+                simulation::ServerUpdate update = {};
                 U64 request_id = 0;
-                json_error = city::simulator_server_update_from_json(doc, &update, &request_id);
-                if (json_error || update.name.size() >= sizeof(server->requested_name))
+                json_error = simulation::simulation_server_update_from_json(doc, &update, &request_id);
+                if (json_error || update.name.size() >= sizeof(server->requested_name) ||
+                    update.network_revision.size() >= sizeof(server->requested_revision))
                 {
                     return 0;
                 }
@@ -510,6 +544,8 @@ server_websocket_data_handler(struct mg_connection* conn, int bits, char* data, 
                 server->requested_name[update.name.size()] = 0;
                 server->requested_playback = update.playback;
                 server->requested_period = update.period;
+                snprintf(server->requested_revision, sizeof(server->requested_revision), "%s", update.network_revision.c_str());
+                server->requested_history = update.replay_from_start;
                 server->request_id = request_id;
                 server->request_pending = true;
                 server_unlock(server);
@@ -546,7 +582,7 @@ server_websocket_close_handler(const struct mg_connection* conn, void* cbdata)
 }
 
 static bool
-server_init(struct websocket_server* server, uint16_t port)
+server_init(struct websocket_server* server, uint16_t port, SimulatorScenarioDatabase* database)
 {
     const char* options[11];
     char port_option[64];
@@ -557,6 +593,7 @@ server_init(struct websocket_server* server, uint16_t port)
     int option_index = 0;
 
     MemoryZeroStruct(server);
+    server->database = database;
     server_mutex_init(server);
 
     ScratchScope scratch = ScratchScope(0, 0);
@@ -588,8 +625,6 @@ server_init(struct websocket_server* server, uint16_t port)
     init_data.configuration_options = options;
 
     copy_status(server->status_line, sizeof(server->status_line), "Starting embedded HTTP/WebSocket server...");
-    copy_status(server->last_received, sizeof(server->last_received), "(none)");
-    copy_status(server->last_sent, sizeof(server->last_sent), "(none)");
 
     server->context = mg_start2(&init_data, &error_data);
     if (!server->context)
@@ -608,6 +643,7 @@ server_init(struct websocket_server* server, uint16_t port)
     }
 
     mg_set_request_handler(server->context, "/health", server_health_handler, server);
+    mg_set_request_handler(server->context, "/scenarios/", server_network_handler, server);
     mg_set_websocket_handler(server->context, DEFAULT_WS_PATH, server_websocket_connect_handler,
                              server_websocket_ready_handler, server_websocket_data_handler,
                              server_websocket_close_handler, server);
@@ -635,13 +671,6 @@ server_poll(struct websocket_server* server)
     (void)server;
 }
 
-static void
-stream_init(struct vehicle_stream* stream)
-{
-    MemoryZeroStruct(stream);
-    ArenaParams arena_params = {.reserve_size = MB(8), .commit_size = KB(64)};
-    stream->preview_arena = arena_alloc(&arena_params);
-}
 static void
 playback_db_init(struct playback_db* playback_db, String8 path)
 {
@@ -690,7 +719,7 @@ playback_db_init(struct playback_db* playback_db, String8 path)
     {
         prof_scope_marker_named("sqlite3_prepare_v2");
         if (sqlite3_prepare_v2(playback_db->db,
-                               "SELECT (SELECT MIN(time) FROM agent_events), (SELECT MAX(time) FROM agent_events)", -1,
+                               "SELECT (SELECT MIN(time) FROM events), (SELECT MAX(time) FROM events)", -1,
                                &range_stmt, NULL) != SQLITE_OK)
         {
             snprintf(playback_db->status_line, sizeof(playback_db->status_line),
@@ -753,152 +782,6 @@ reload_playback_db(struct playback_db* playback_db, struct websocket_server* ser
 }
 
 static void
-stream_free(struct vehicle_stream* stream)
-{
-    if (stream->preview_arena)
-    {
-        arena_release(stream->preview_arena);
-    }
-
-    stream->preview_arena = NULL;
-    stream->last_snapshot_preview = NULL;
-}
-
-static bool
-format_snapshot_preview(Arena* arena, const char* snapshot, char** formatted_preview, size_t* formatted_length)
-{
-    yyjson_doc* doc = NULL;
-    yyjson_val* root = NULL;
-    yyjson_val* vehicle = NULL;
-    char* preview = NULL;
-    size_t preview_capacity = 0;
-    size_t offset = 0;
-    size_t index = 0;
-    size_t max = 0;
-
-    if (!arena || !snapshot || !formatted_preview || !formatted_length)
-    {
-        return false;
-    }
-
-    *formatted_preview = NULL;
-    *formatted_length = 0;
-
-    doc = yyjson_read(snapshot, strlen(snapshot), 0);
-    if (!doc)
-    {
-        return false;
-    }
-
-    root = yyjson_doc_get_root(doc);
-    if (yyjson_is_obj(root))
-    {
-        size_t json_length = 0;
-        char* json_text = yyjson_write(doc, YYJSON_WRITE_PRETTY, &json_length);
-        yyjson_doc_free(doc);
-        if (!json_text)
-        {
-            return false;
-        }
-        defer(free(json_text));
-        String8 json_view = str8((U8*)json_text, json_length);
-        String8 json_copy = push_str8_copy(arena, json_view);
-        *formatted_preview = (char*)json_copy.str;
-        *formatted_length = json_length + 1;
-        return true;
-    }
-    if (!yyjson_is_arr(root))
-    {
-        yyjson_doc_free(doc);
-        return false;
-    }
-
-    preview_capacity = strlen(snapshot) + (yyjson_arr_size(root) * 4) + 8;
-    preview = PushArrayNoZero(arena, char, preview_capacity);
-    if (!preview)
-    {
-        yyjson_doc_free(doc);
-        return false;
-    }
-
-    offset += (size_t)snprintf(preview + offset, preview_capacity - offset, "[\n");
-
-    yyjson_arr_foreach(root, index, max, vehicle)
-    {
-        char* vehicle_json = NULL;
-        size_t vehicle_length = 0;
-
-        vehicle_json = yyjson_val_write(vehicle, 0, &vehicle_length);
-        if (!vehicle_json)
-        {
-            yyjson_doc_free(doc);
-            return false;
-        }
-
-        if (offset + vehicle_length + 4 >= preview_capacity)
-        {
-            free(vehicle_json);
-            yyjson_doc_free(doc);
-            return false;
-        }
-
-        if (index > 0)
-        {
-            preview[offset++] = ',';
-            preview[offset++] = '\n';
-        }
-
-        MemoryCopy(preview + offset, vehicle_json, vehicle_length);
-        offset += vehicle_length;
-        preview[offset] = '\0';
-        free(vehicle_json);
-    }
-
-    if (offset + 3 >= preview_capacity)
-    {
-        yyjson_doc_free(doc);
-        return false;
-    }
-
-    preview[offset++] = '\n';
-    preview[offset++] = ']';
-    preview[offset] = '\0';
-
-    yyjson_doc_free(doc);
-    *formatted_preview = preview;
-    *formatted_length = offset + 1;
-    return true;
-}
-
-static bool
-stream_store_snapshot_preview(struct vehicle_stream* stream, const char* snapshot)
-{
-    char* formatted_preview = NULL;
-    size_t formatted_length = 0;
-
-    if (!stream->preview_arena || !snapshot)
-    {
-        return false;
-    }
-
-    arena_clear(stream->preview_arena);
-    if (format_snapshot_preview(stream->preview_arena, snapshot, &formatted_preview, &formatted_length))
-    {
-        stream->last_snapshot_preview = formatted_preview;
-    }
-    else
-    {
-        arena_clear(stream->preview_arena);
-        size_t snapshot_size = strlen(snapshot);
-        stream->last_snapshot_preview = PushArrayNoZero(stream->preview_arena, char, snapshot_size + 1);
-        MemoryCopy(stream->last_snapshot_preview, snapshot, snapshot_size);
-        stream->last_snapshot_preview[snapshot_size] = 0;
-    }
-
-    return true;
-}
-
-static void
 _server_event_requests_process(struct vehicle_stream* stream, struct websocket_server* server,
                                SimulatorEventWorker* worker)
 {
@@ -914,7 +797,6 @@ _server_event_requests_process(struct vehicle_stream* stream, struct websocket_s
             bool sent = server_send_text(server, (const char*)worker->reply.str, worker->generation);
             if (sent)
             {
-                stream_store_snapshot_preview(stream, (const char*)worker->reply.str);
                 ++stream->frames_sent;
             }
         }
@@ -932,7 +814,7 @@ _server_event_requests_process(struct vehicle_stream* stream, struct websocket_s
     if (busy)
         return;
 
-    city::ServerUpdate update = {};
+    simulation::ServerUpdate update = {};
     U64 request_id = 0;
     U64 generation = 0;
     server_lock(server);
@@ -942,6 +824,8 @@ _server_event_requests_process(struct vehicle_stream* stream, struct websocket_s
         update.name = server->requested_name;
         update.playback = server->requested_playback;
         update.period = server->requested_period;
+        update.network_revision = server->requested_revision;
+        update.replay_from_start = server->requested_history;
         request_id = server->request_id;
         generation = server->stream_generation;
         server->request_pending = false;
@@ -958,54 +842,6 @@ _server_event_requests_process(struct vehicle_stream* stream, struct websocket_s
     worker->pending = true;
     os_condition_variable_signal(worker->work_cv);
     os_mutex_drop(worker->mutex);
-}
-
-static void
-draw_preview_lines(struct nk_context* ctx, const char* text)
-{
-    const char* cursor = text && text[0] ? text : "(empty)";
-    float row_height = 22.0f;
-
-    if (ctx && ctx->style.font)
-    {
-        row_height = ctx->style.font->height + 8.0f;
-    }
-
-    while (*cursor)
-    {
-        const char* line_end = strchr(cursor, '\n');
-        size_t line_length = line_end ? (size_t)(line_end - cursor) : strlen(cursor);
-
-        if (line_length == 0)
-        {
-            nk_layout_row_dynamic(ctx, row_height, 1);
-            nk_label(ctx, " ", NK_TEXT_LEFT);
-        }
-        else
-        {
-            while (line_length > 0)
-            {
-                char line_buffer[512];
-                size_t chunk_length = line_length < sizeof(line_buffer) - 1 ? line_length : sizeof(line_buffer) - 1;
-
-                MemoryCopy(line_buffer, cursor, chunk_length);
-                line_buffer[chunk_length] = '\0';
-
-                nk_layout_row_dynamic(ctx, row_height, 1);
-                nk_label_wrap(ctx, line_buffer);
-
-                cursor += chunk_length;
-                line_length -= chunk_length;
-            }
-        }
-
-        if (!line_end)
-        {
-            break;
-        }
-
-        cursor = line_end + 1;
-    }
 }
 
 static float
@@ -1029,19 +865,6 @@ static float
 ui_input_row_height(const struct nk_context* ctx)
 {
     return ui_font_height(ctx) + 14.0f;
-}
-
-static float
-ui_small_spacer_height(const struct nk_context* ctx)
-{
-    float height = ui_font_height(ctx) * 0.5f;
-
-    if (height < 8.0f)
-    {
-        height = 8.0f;
-    }
-
-    return height;
 }
 
 static void
@@ -1121,8 +944,6 @@ draw_ui(struct nk_context* ctx, struct websocket_server* server, struct vehicle_
     float title_row_height = ui_input_row_height(ctx);
     float text_row_height = ui_text_row_height(ctx);
     float slider_row_height = ui_input_row_height(ctx);
-    float spacer_height = ui_small_spacer_height(ctx);
-    float received_message_height = text_row_height * 4.0f;
     nk_window_set_bounds(ctx, "Vehicle Stream Server", bounds);
 
     if (nk_begin(ctx, "Vehicle Stream Server", bounds, NK_WINDOW_TITLE))
@@ -1135,13 +956,11 @@ draw_ui(struct nk_context* ctx, struct websocket_server* server, struct vehicle_
                  NK_TEXT_LEFT);
         nk_label(ctx, playback_db->status_line, NK_TEXT_LEFT);
 
-        // Capture the latest client update and its message under the same short lock.
-        char last_received[sizeof(server->last_received)];
+        // Capture the latest client update under one short lock.
         char scenario_name[sizeof(server->requested_name)];
         F64 playback = 0;
         F64 period = 0;
         server_lock(server);
-        MemoryCopy(last_received, server->last_received, sizeof(last_received));
         MemoryCopy(scenario_name, server->requested_name, sizeof(scenario_name));
         playback = server->requested_playback;
         period = server->requested_period;
@@ -1161,15 +980,6 @@ draw_ui(struct nk_context* ctx, struct websocket_server* server, struct vehicle_
             nk_bool slider_changed = nk_slider_float(ctx, timeline_min, &timeline_value, timeline_max, 1.0f);
             (void)slider_changed;
             nk_widget_disable_end(ctx);
-        }
-
-        nk_layout_row_dynamic(ctx, text_row_height, 1);
-        nk_label(ctx, "Last message from client:", NK_TEXT_LEFT);
-        nk_layout_row_dynamic(ctx, received_message_height, 1);
-        if (nk_group_begin(ctx, "Received client message", NK_WINDOW_BORDER))
-        {
-            draw_preview_lines(ctx, last_received);
-            nk_group_end(ctx);
         }
 
         nk_layout_row_dynamic(ctx, text_row_height, 1);
@@ -1206,14 +1016,7 @@ draw_ui(struct nk_context* ctx, struct websocket_server* server, struct vehicle_
 
         nk_layout_row_dynamic(ctx, text_row_height, 1);
         nk_labelf(ctx, NK_TEXT_LEFT, "Replies sent: %llu", (unsigned long long)stream->frames_sent);
-        nk_layout_row_dynamic(ctx, Max(120.0f, bounds.h * 0.4f), 1);
-        if (nk_group_begin(ctx, "Last Snapshot Sent", NK_WINDOW_BORDER | NK_WINDOW_TITLE))
-        {
-            draw_preview_lines(ctx, stream->last_snapshot_preview ? stream->last_snapshot_preview : server->last_sent);
-            nk_layout_row_dynamic(ctx, spacer_height, 1);
-            nk_label(ctx, " ", NK_TEXT_LEFT);
-            nk_group_end(ctx);
-        }
+
     }
 
     nk_end(ctx);
@@ -1236,7 +1039,7 @@ App(int argc, char** argv)
     struct nk_context* ctx = NULL;
     struct nk_font_atlas* atlas = NULL;
     struct websocket_server server;
-    struct vehicle_stream stream;
+    struct vehicle_stream stream = {};
     struct playback_db playback_db = {};
     bool running = true;
     struct nk_font* custom_font = NULL;
@@ -1324,16 +1127,18 @@ App(int argc, char** argv)
     }
     apply_ui_style_overrides(ctx, layout_scale);
 
-    if (!server_init(&server, SERVER_PORT))
+    SimulatorScenarioDatabase scenario_database;
+    scenario_database.initialize();
+    defer(scenario_database.shutdown());
+    if (!server_init(&server, SERVER_PORT, &scenario_database))
     {
         fprintf(stderr, "%s\n", server.status_line);
     }
-    stream_init(&stream);
     playback_db_init(&playback_db, str8_c_string(DEFAULT_DB_PATH));
     _server_playback_range_update(&server, &playback_db);
     Arena* frame_arena = arena_alloc();
     SimulatorEventWorker event_worker = {};
-    simulator_event_worker_start(&event_worker);
+    simulator_event_worker_start(&event_worker, &scenario_database);
 
     while (running && !glfwWindowShouldClose(window))
     {
@@ -1376,7 +1181,6 @@ App(int argc, char** argv)
     server_shutdown(&server);
     playback_db_shutdown(&playback_db);
     arena_release(playback_db.arena);
-    stream_free(&stream);
     nk_glfw3_shutdown(&glfw_backend);
     glfwDestroyWindow(window);
     glfwTerminate();

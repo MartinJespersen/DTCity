@@ -731,12 +731,12 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
     B32 index_loaded = render::is_resource_loaded(pipeline_input->index_buffer_render_handle, &asset_index_buffer);
     B32 road_segment_loaded =
         render::is_resource_loaded(pipeline_input->road_segment_buffer_handle, &asset_road_segment_buffer);
-    render::AssetItem<vulkan::BufferHandle>* asset_way_agent_counts = {};
-    B32 way_agent_counts_loaded = false;
-    if (pipeline_input->way_agent_count_buffer.buffer.size)
+    render::AssetItem<vulkan::BufferHandle>* asset_link_agent_counts = {};
+    B32 link_agent_counts_loaded = false;
+    if (pipeline_input->link_agent_count_buffer.buffer.size)
     {
-        render::Handle count_handle = pipeline_input->way_agent_count_buffer.buffer[vk_ctx->current_frame].handle;
-        way_agent_counts_loaded = render::is_resource_loaded(count_handle, &asset_way_agent_counts);
+        render::Handle count_handle = pipeline_input->link_agent_count_buffer.buffer[vk_ctx->current_frame].handle;
+        link_agent_counts_loaded = render::is_resource_loaded(count_handle, &asset_link_agent_counts);
     }
     B32 dummy_storage_buffer_loaded =
         render::is_resource_loaded(vk_ctx->dummy_storage_buffer_handle, &asset_dummy_storage_buffer);
@@ -774,7 +774,7 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
         push_constants.road_test_enabled = pipeline_input->road_test_enabled && road_segment_loaded;
         push_constants.overlay_option_idx = pipeline_input->overlay_option_idx;
         push_constants.agent_count_reference = pipeline_input->agent_count_reference;
-        if (pipeline_input->overlay_option_idx == shader::road_overlay_agent_count && !way_agent_counts_loaded)
+        if (pipeline_input->overlay_option_idx == shader::road_overlay_agent_count && !link_agent_counts_loaded)
             push_constants.road_test_enabled = false;
 
         vulkan::TilePipelineNode* node = PushStruct(vk_ctx->render_frame_arena, vulkan::TilePipelineNode);
@@ -782,7 +782,7 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
         node->vertex_alloc = asset_vertex_buffer->item.buffer_alloc;
         node->index_alloc = asset_index_buffer->item.buffer_alloc;
         node->road_segment_alloc = asset_dummy_storage_buffer->item.buffer_alloc;
-        node->way_agent_count_alloc = way_agent_counts_loaded ? asset_way_agent_counts->item.buffer_alloc
+        node->link_agent_count_alloc = link_agent_counts_loaded ? asset_link_agent_counts->item.buffer_alloc
                                                             : asset_dummy_storage_buffer->item.buffer_alloc;
         if (road_segment_loaded)
         {

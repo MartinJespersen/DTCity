@@ -15,6 +15,7 @@ option(TRACY_PROFILE_ENABLE "Enable Tracy profiler" OFF)
 find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Mimalloc.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/NetworkWire.cmake)
 
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -125,6 +126,7 @@ endif()
 
 target_link_libraries(Simulator PRIVATE glfw)
 target_link_libraries(Simulator PRIVATE dtcity_mimalloc)
+target_link_libraries(Simulator PRIVATE dtcity_network_wire)
 
 if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
     add_custom_target(simulator-clangd-database

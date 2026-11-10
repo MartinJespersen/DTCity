@@ -2,31 +2,17 @@
 
 #include "base/base_inc.hpp"
 #include "async/async_task.hpp"
-#include "neta.hpp"
+#include "simulation/network.hpp"
+#include "simulation/frame.hpp"
 #include "tessellation.hpp"
 #include <memory>
 
 namespace city
 {
-struct RoadCrossSection
-{
-    Vec2F64 top;
-    Vec2F64 btm;
-    osm::EcefLocation node;
-};
-
-struct RoadSegment
-{
-    RoadCrossSection start;
-    RoadCrossSection end;
-};
-
 struct RoadBuildInput
 {
-    // Borrowed until completion; the city drains its tasks before releasing networks.
-    osm::Network* network;
-    String8 netascore_file_path;
-    Rng2F64 bbox;
+    // The task retains the immutable source until completion or retirement.
+    simulation::NetworkGeometrySnapshot network;
     glm::dmat4 ecef_to_local;
     F32 default_road_width;
 };
@@ -34,10 +20,10 @@ struct RoadBuildInput
 struct Road
 {
     Allocator allocator;
-    Map<osm::EdgeId, RoadInfo>* road_info_map = {};
-    // Slot zero is empty; real ways (including OSM ID zero) use indices >= 1.
-    Buffer<osm::WayId> way_ids = {};
-    render::MappedHandle<shader::WayAgentCount> way_agent_count_buffer = {};
+    simulation::NetworkGeometrySnapshot network;
+    U64 object_id_base = {};
+    Buffer<U32> link_counts = {};
+    render::MappedHandle<shader::LinkAgentCount> link_agent_count_buffer = {};
     // Private until publication; the tile loader then owns the BVH arena lifetime.
     RoadBvh pending_bvh = {};
     PoolHandle bvh_handle = {};
@@ -49,6 +35,7 @@ struct Road
     Road() noexcept;
     Road(Road&& other) noexcept;
     ~Road() noexcept;
+    bool link_from_object(U64 object_id, U32* link_index) const noexcept;
 };
 
 struct RoadBuildTask
@@ -77,33 +64,31 @@ class RoadContext
     bool
     update(PoolHandle handle, RoadOverlayOption overlay) noexcept;
     void
-    agent_counts_update(PoolHandle handle, Map<osm::WayId, U32>* counts_by_way) noexcept;
+    agent_counts_update(PoolHandle handle, const simulation::LinkOccupancyFrame& counts) noexcept;
     void
     release(PoolHandle handle, ResourcePool<RoadBvh>* bvh_pool) noexcept;
 };
 
 // Private geometry and task stages.
-g_internal Buffer<osm::WayId>
-_road_way_indices_build(Arena* arena, Buffer<osm::Edge> edges, Buffer<RoadSegmentCorners> segments) noexcept;
+struct RoadLinkSortKey
+{
+    U32 link_index;
+    U32 from;
+    U32 to;
+    std::string_view origid;
+};
+
+g_internal bool
+_road_link_key_less(const RoadLinkSortKey& a, const RoadLinkSortKey& b) noexcept;
 g_internal async::AsyncTaskContinuation<RoadBuildTask>
 _road_build(async::ThreadInfo info, async::AsyncTaskStatus<RoadBuildTask>* status);
 g_internal void
 _road_build_cpu(Arena* arena, Road* road, const RoadBuildInput& input);
 g_internal void
 _road_upload(Road* road);
-g_internal void
-_road_assert_non_intersecting_edges(glm::vec2* vertices, U32 count);
 g_internal Buffer<RoadSegmentCorners>
-_road_corners_build(Arena* arena, osm::Network* network, Buffer<osm::Edge> edge_buffer, F32 default_road_width,
-                    const glm::dmat4& ecef_to_local, Map<osm::EdgeId, RoadInfo>* road_info_map);
-g_internal Map<osm::EdgeId, RoadInfo>*
-_road_info_map_create(Arena* arena, osm::Network* network, Buffer<osm::Edge> edge_buffer,
-                      Map<osm::WayId, neta::EdgeList>* neta_edge_map);
-g_internal neta::Edge*
-_netascore_edge_from_osm_edge(osm::Network* network, osm::Edge* osm_edge, Map<S64, neta::EdgeList>* edge_list_map);
-g_internal void
-_road_segment_from_nodes(RoadSegment* out_road_segment, osm::EcefLocation node_0, osm::EcefLocation node_1,
-                         F32 road_width);
+_road_corners_build(Arena* arena, const simulation::NetworkGeometryView& network,
+                    F32 default_road_width, const glm::dmat4& ecef_to_local, U64 object_id_base) noexcept;
 g_internal void
 _road_quick_select(Buffer<BoundingBox> center_buffer, U32 split_axis, U32 start_idx, U32 end_idx, U32 k);
 g_internal Rng2F32

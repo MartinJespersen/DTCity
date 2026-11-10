@@ -5,6 +5,13 @@ set(ALL_TARGETS "${ALL_TARGETS}" PARENT_SCOPE)
 target_sources(city_tests
     PRIVATE
     test_main.cpp
+    ../src/simulation/protocol.cpp
+    ../src/simulation/messages.cpp
+    ../src/simulation/network.cpp
+    ../src/simulation/source_replay.cpp
+    ../src/utility/utm.cpp
+    simulator/test_source_replay.cpp
+    simulator/network_fixture.cpp
     ../src/third_party/simdjson/simdjson.cpp
     ../simulator/third_party/sqlite/sqlite3.c
     ../simulator/third_party/yyjson/yyjson.c
@@ -20,6 +27,7 @@ target_compile_definitions(city_tests PRIVATE BUILD_TEST=1 DTCITY_PROJECT_ROOT="
 find_package(CURL REQUIRED)
 target_link_libraries(city_tests PRIVATE glm::glm CURL::libcurl)
 target_link_libraries(city_tests PRIVATE dtcity_mimalloc)
+target_link_libraries(city_tests PRIVATE dtcity_network_wire)
 if(NOT WIN32)
   find_package(Threads REQUIRED)
   target_link_libraries(city_tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
@@ -143,15 +151,16 @@ if(Vulkan_FOUND)
   endif()
 endif()
 
-# OSM parsing uses the application's Cesium dependencies.
+# Scenario roads and tile overlays use the application's Cesium dependencies.
 if(BUILD_CITY)
   find_package(cesium-native CONFIG REQUIRED)
   include("${CMAKE_SOURCE_DIR}/cmake/ClangImportedTargets.cmake")
-  add_executable(network_load_tests osm/test_network_load.cpp ../src/third_party/simdjson/simdjson.cpp)
+  add_executable(network_load_tests city/test_scene_main.cpp
+    ../src/simulation/network.cpp simulator/network_fixture.cpp)
   target_include_directories(network_load_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src/third_party ${CMAKE_SOURCE_DIR}/src/third_party/imgui)
   target_compile_definitions(network_load_tests PRIVATE BUILD_TEST=1 GLM_FORCE_XYZW_ONLY GLM_FORCE_EXPLICIT_CTOR)
-  target_link_libraries(network_load_tests PRIVATE Cesium3DTilesSelection CURL::libcurl dtcity_mimalloc)
+  target_link_libraries(network_load_tests PRIVATE Cesium3DTilesSelection CURL::libcurl dtcity_mimalloc dtcity_network_wire)
   if(NOT WIN32)
     target_link_libraries(network_load_tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
   endif()

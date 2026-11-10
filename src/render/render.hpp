@@ -285,7 +285,7 @@ struct TilePipelineData
     Handle vertex_buffer_render_handle;
     Handle index_buffer_render_handle;
     Handle road_segment_buffer_handle;
-    MappedHandle<shader::WayAgentCount> way_agent_count_buffer;
+    MappedHandle<shader::LinkAgentCount> link_agent_count_buffer;
     Handle texture_handle;
     Handle overlay_texture_handle;
     Handle colormap_handle;
