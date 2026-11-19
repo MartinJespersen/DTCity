@@ -9,7 +9,7 @@
             "command": "cmake --build build/debug",
             "args": []
         },
-        "program": "$ZED_WORKTREE_ROOT/build/debug/city",
+        "program": "$ZED_WORKTREE_ROOT/build/debug/City",
         "cwd": "$ZED_WORKTREE_ROOT/build/debug",
         "request": "launch",
         "adapter": "CodeLLDB" // GDB is available on non arm macs as well as linux

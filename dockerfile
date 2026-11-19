@@ -6,6 +6,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y \
     build-essential \
     cmake \
+    clang \
+    ninja-build \
     python3 \
     git \
     curl \
@@ -45,7 +47,7 @@ COPY vcpkg-ports /app/vcpkg-ports
 RUN --mount=type=cache,target=/opt/vcpkg/downloads \
     --mount=type=cache,target=/opt/vcpkg-binary-cache \
     vcpkg install \
-    --triplet x64-linux-release \
+    --triplet x64-linux \
     --x-install-root=/app/vcpkg_installed \
     --clean-after-build
 
@@ -55,10 +57,12 @@ COPY . /app
 # Create build directory and configure
 RUN --mount=type=cache,target=/opt/vcpkg/downloads \
     --mount=type=cache,target=/opt/vcpkg-binary-cache \
-    cmake --preset release-linux -DVCPKG_INSTALLED_DIR=/app/vcpkg_installed
+    cmake --preset release \
+    -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+    -DVCPKG_INSTALLED_DIR=/app/vcpkg_installed
 
 # Build the project
-RUN cmake --build build/linux/release
+RUN cmake --build --preset release
 
 # Runtime stage
 FROM ubuntu:24.04 AS runtime
@@ -69,12 +73,12 @@ RUN apt-get update && apt-get install -y \
 
 # Copy built application from builder
 RUN mkdir -p /app && mkdir -p /app/data
-COPY --from=builder /app/build/linux/release/city /app
+COPY --from=builder /app/build/Linux/release/City /app
 COPY --from=builder /app/data /app/data
-COPY --from=builder /app/build/linux/release/shaders/bin /app/data/shaders/bin
+COPY --from=builder /app/build/Linux/release/shaders/bin /app/data/shaders/bin
 
 # Set working directory
 WORKDIR /app
 
 # Run the application
-CMD ["./city"]
+CMD ["./City"]

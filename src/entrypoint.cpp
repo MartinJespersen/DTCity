@@ -154,8 +154,8 @@ imgui_debug_window(city::City* city, async::ThreadPool* thread_pool)
     }
     city::tile_load_debug_ui_draw(ctx->tile_load_state, city->tileset_handle);
 
-    ImGui::Text("Scenario roads: %s", city->road_building_done ? "Ready" :
-                city->road_building_started ? "Building" : "Waiting for scenario network");
+    ImGui::Text("Scenario roads: %s", city->road_building_done ? "Ready" : city->road_building_started ? "Building"
+                                                                                                       : "Waiting for scenario network");
 
     // camera location
     ImGui::Text("Camera Position: %.2f, %.2f, %.2f", camera->position.x, camera->position.y, camera->position.z);
@@ -279,13 +279,15 @@ dt_main_loop(void*)
     bool playback_running = true;
     while (ctx->running)
     {
-        dt_time_update(ctx->io, ctx->time);
-
         arena_clear(dt_ctx_get()->arena_frame);
         io::new_frame(ctx->io);
         render::new_frame();
         draw::draw_new_frame();
         ImGui::NewFrame();
+
+        render::render_frame_wait();
+        dt_time_update(ctx->io, ctx->time);
+
         async::thread_pool_main_thread_queue_drain(ctx->thread_pool);
         // Inactive cities can still have abandoned road jobs. Their GPU results
         // must be destroyed on this thread instead of pinning old networks.

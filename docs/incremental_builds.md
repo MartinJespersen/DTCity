@@ -3,7 +3,7 @@
 The default city build compiles twelve independent translation units in
 `src/build_units/`. Each unit includes its layer's implementation files, keeping
 unity compilation within the layer. Third-party implementation files remain
-separate. An implementation edit rebuilds its owning object and relinks `city`.
+separate. An implementation edit rebuilds its owning object and relinks `City`.
 
 | Translation unit | Implementation ownership |
 | --- | --- |
@@ -48,8 +48,8 @@ Existing presets use the layer build automatically. Ninja can compile independen
 objects concurrently:
 
 ```powershell
-cmake --preset debug-windows
-cmake --build build/win/debug --target city --parallel
+cmake --preset debug-no-asan
+cmake --build build/Windows/debug-no-asan --target city --parallel
 ```
 
 Add implementation files to the owning `*_inc.cpp`, or to its wrapper in
@@ -61,8 +61,8 @@ checks the selected translation units.
 The equivalent monolithic build is available for comparisons:
 
 ```powershell
-cmake --preset debug-windows -B build/win/debug-monolithic -DCITY_MONOLITHIC_BUILD=ON -DVCPKG_INSTALLED_DIR="$PWD/build/win/debug/vcpkg_installed"
-cmake --build build/win/debug-monolithic --target city --parallel
+cmake --preset debug-no-asan -B build/Windows/debug-monolithic -DCITY_MONOLITHIC_BUILD=ON -DVCPKG_INSTALLED_DIR="$PWD/build/Windows/debug-no-asan/vcpkg_installed"
+cmake --build build/Windows/debug-monolithic --target city --parallel
 ```
 
 Use identical compiler, linker, dependency, debug, sanitizer, and profiler settings
@@ -72,8 +72,8 @@ automatic unity merging is disabled for `city` to preserve these explicit groups
 ## Measuring
 
 ```powershell
-./scripts/benchmark_incremental.ps1 -build_directory build/win/debug
-./scripts/benchmark_incremental.ps1 -build_directory build/win/debug-monolithic
+./scripts/benchmark_incremental.ps1 -build_directory build/Windows/debug-no-asan
+./scripts/benchmark_incremental.ps1 -build_directory build/Windows/debug-monolithic
 ```
 
 The script warms the build, touches five representative implementation files,

@@ -10,14 +10,14 @@ The area of the bounding box is defined by two corners:
 Each corner is given as a WGS84 coordinate.
 ```
 From Bash on Linux
-./city lon_p0 lat_p0 lon_p1 lat_p1
+./City lon_p0 lat_p0 lon_p1 lat_p1
 From cmd.exe on Windows
-.\city lon_p0 lat_p0 lon_p1 lat_p1
+.\City lon_p0 lat_p0 lon_p1 lat_p1
 ```
 
 Example in Bash on Linux (make sure to be in the working directory of the executable):
 ```
-./city 13.388860 52.517037 13.428055 52.539674
+./City 13.388860 52.517037 13.428055 52.539674
 ```
 
 A window will be created and you should have the following view pop up:

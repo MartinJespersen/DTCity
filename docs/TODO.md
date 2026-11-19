@@ -1,8 +1,6 @@
 # Final project fixes TODO:
-- Implement changes from last commit on main branch 
-- Linux and Windows tests
-  - Install dir is created
-  - Integrated and device gpu
+- Final linux test on work PC
+- Test from github
 - Area should depend on the Scenario 
   - However what to do about custom geometry?
 - Finish Readme showing how to

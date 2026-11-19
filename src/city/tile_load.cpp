@@ -79,9 +79,9 @@ tile_load_mesh_upload(Arena* arena, render::ThreadWorkerCmdCtx* thread_ctx,
     if (build.nodes.size > 0)
     {
         mesh.vertex_buffer_handle = render::buffer_load_sync(thread_ctx, vertices,
-            render::BufferType_Vertex | render::BufferType_StorageBuffer, S("Tile Mesh Vertices"));
+                                                             render::BufferType_Vertex | render::BufferType_StorageBuffer, S("Tile Mesh Vertices"));
         mesh.index_buffer_handle = render::buffer_load_sync(thread_ctx, build.indices,
-            render::BufferType_Index | render::BufferType_StorageBuffer, S("Tile Mesh Indices"));
+                                                            render::BufferType_Index | render::BufferType_StorageBuffer, S("Tile Mesh Indices"));
         triangle_bvh_buffer = render::buffer_load_sync(
             thread_ctx, build.nodes, render::BufferType_StorageBuffer, S("Tile Triangle BVH"));
     }
@@ -132,7 +132,7 @@ tile_load_update(TileLoadState* state, PoolHandle tileset_handle, PoolHandle bvh
                  PoolHandle camera_handle, B32 road_building_done, B32 road_overlay_changed,
                  RoadOverlayOption road_overlay_option, F64 delta_time)
 {
-    prof_frame_marker;
+    prof_scope_marker;
     Assert(state);
 
     for (cesium::TilesetRenderer& registered_tileset : *state->tileset_pool)

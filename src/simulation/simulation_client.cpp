@@ -5,15 +5,24 @@
 
 namespace simulation
 {
-EventBatch::EventBatch() noexcept : allocator(Allocator::create()) {}
-SimulationClient::SimulationClient() noexcept : incoming(std::make_unique<EventBatch>()) {}
-SimulationClient::~SimulationClient() noexcept { this->stop(); }
-SimulationError SimulationClient::start(async::ThreadPool* pool, const PlaybackSettings& settings) noexcept
+EventBatch::EventBatch() noexcept : allocator(Allocator::create())
+{
+}
+SimulationClient::SimulationClient() noexcept : incoming(std::make_unique<EventBatch>())
+{
+}
+SimulationClient::~SimulationClient() noexcept
+{
+    this->stop();
+}
+SimulationError
+SimulationClient::start(async::ThreadPool* pool, const PlaybackSettings& settings) noexcept
 {
     this->stop();
     this->pool = pool;
     this->settings = settings;
-    while (this->settings.server_url.size() > 8 && this->settings.server_url.back() == '/') this->settings.server_url.pop_back();
+    while (this->settings.server_url.size() > 8 && this->settings.server_url.back() == '/')
+        this->settings.server_url.pop_back();
     if (this->settings.queue_spacing_m == 0) this->settings.queue_spacing_m = 7.5;
     if (!std::isfinite(this->settings.queue_spacing_m) || this->settings.queue_spacing_m <= 0)
     {
@@ -24,7 +33,8 @@ SimulationError SimulationClient::start(async::ThreadPool* pool, const PlaybackS
     std::string websocket_url = this->settings.server_url;
     if (websocket_url.starts_with("https://")) websocket_url.replace(0, 8, "wss://");
     else if (websocket_url.starts_with("http://")) websocket_url.replace(0, 7, "ws://");
-    while (!websocket_url.empty() && websocket_url.back() == '/') websocket_url.pop_back();
+    while (!websocket_url.empty() && websocket_url.back() == '/')
+        websocket_url.pop_back();
     websocket_url += "/ws";
     auto result = this->transport.connect(str8((U8*)websocket_url.data(), websocket_url.size()));
     if (result.type != SimulationErrorType::Success)
@@ -34,7 +44,8 @@ SimulationError SimulationClient::start(async::ThreadPool* pool, const PlaybackS
     }
     return result;
 }
-void SimulationClient::stop() noexcept
+void
+SimulationClient::stop() noexcept
 {
     this->transport.disconnect();
     this->generator.reset();
@@ -50,7 +61,8 @@ void SimulationClient::stop() noexcept
     ++this->generation;
     ++this->scenario_generation;
 }
-SimulationFrame SimulationClient::update(Arena* arena, const PlaybackInput& input) noexcept
+SimulationFrame
+SimulationClient::update(Arena* arena, const PlaybackInput& input) noexcept
 {
     if (input.scenario != this->scenario)
     {
@@ -66,7 +78,7 @@ SimulationFrame SimulationClient::update(Arena* arena, const PlaybackInput& inpu
         this->error.clear();
         this->scenario = input.scenario;
         this->transport.setup(this->pool, str8((U8*)this->scenario.data(), this->scenario.size()),
-            str8((U8*)this->settings.server_url.data(), this->settings.server_url.size()));
+                              str8((U8*)this->settings.server_url.data(), this->settings.server_url.size()));
         this->status = this->scenario.empty() ? PlaybackStatus::Idle : PlaybackStatus::LoadingNetwork;
     }
     if (this->status != PlaybackStatus::Failed &&
@@ -157,10 +169,23 @@ SimulationFrame SimulationClient::update(Arena* arena, const PlaybackInput& inpu
         frame = {this->generation, 0, FrameAvailability::Ready, {}};
     return frame;
 }
-const SimulationMetadata& SimulationClient::get_metadata() const noexcept { return this->metadata; }
-const std::string& SimulationClient::get_error() const noexcept { return this->error; }
-PlaybackStatus SimulationClient::get_status() const noexcept { return this->status; }
-NetworkGeometrySnapshot SimulationClient::network_geometry() const noexcept
+const SimulationMetadata&
+SimulationClient::get_metadata() const noexcept
+{
+    return this->metadata;
+}
+const std::string&
+SimulationClient::get_error() const noexcept
+{
+    return this->error;
+}
+PlaybackStatus
+SimulationClient::get_status() const noexcept
+{
+    return this->status;
+}
+NetworkGeometrySnapshot
+SimulationClient::network_geometry() const noexcept
 {
     NetworkGeometrySnapshot result = {};
     result.view.generation = this->scenario_generation;
@@ -172,8 +197,11 @@ NetworkGeometrySnapshot SimulationClient::network_geometry() const noexcept
     }
     return result;
 }
-LinkOccupancyFrame SimulationClient::link_occupancy(Arena* arena) const noexcept
+LinkOccupancyFrame
+SimulationClient::link_occupancy(Arena* arena) const noexcept
 {
+    prof_scope_marker;
+
     LinkOccupancyFrame frame = {this->scenario_generation, this->clock.time, FrameAvailability::Unavailable, {}};
     if (!this->generator || !this->network ||
         (this->status != PlaybackStatus::Ready && this->status != PlaybackStatus::Finished)) return frame;
@@ -185,7 +213,8 @@ LinkOccupancyFrame SimulationClient::link_occupancy(Arena* arena) const noexcept
         if (vehicle.positioned && vehicle.link) ++counts[vehicle.link - 1];
     }
     U64 size = 0;
-    for (U64 i = 0; i < counts.size; ++i) if (counts[i]) ++size;
+    for (U64 i = 0; i < counts.size; ++i)
+        if (counts[i]) ++size;
     Span<LinkOccupancy> result = span_alloc<LinkOccupancy>(arena, size);
     U64 output = 0;
     for (U64 i = 0; i < counts.size; ++i)
@@ -196,7 +225,8 @@ LinkOccupancyFrame SimulationClient::link_occupancy(Arena* arena) const noexcept
     frame.links = {result.data, result.size};
     return frame;
 }
-SimulationFrame SimulationClient::_advance(Arena* arena, F64 delta_seconds, B32 playing) noexcept
+SimulationFrame
+SimulationClient::_advance(Arena* arena, F64 delta_seconds, B32 playing) noexcept
 {
     SimulationFrame unavailable = {this->generation, this->clock.time, FrameAvailability::Unavailable, {}};
     if (!this->generator || !this->clock.have_range || this->status == PlaybackStatus::Failed) return unavailable;
@@ -222,14 +252,15 @@ SimulationFrame SimulationClient::_advance(Arena* arena, F64 delta_seconds, B32 
         U64 begin = this->pending->cursor;
         U64 end = begin;
         while (end < this->pending->events.size &&
-            (!std::isfinite(this->pending->events[end].time) || this->pending->events[end].time <= target)) ++end;
+               (!std::isfinite(this->pending->events[end].time) || this->pending->events[end].time <= target))
+            ++end;
         ReplayError failure = {};
         if (end != begin) failure = this->generator->apply_events({this->pending->events.data + begin, end - begin});
         if (failure.failed)
         {
             ScratchScope scratch = ScratchScope(&arena, 1);
             String8 message = push_str8f(scratch.arena, "Event %lld (%.*s): %.*s", failure.event_id,
-                (int)failure.event_type.size, failure.event_type.str, (int)failure.reason.size, failure.reason.str);
+                                         (int)failure.event_type.size, failure.event_type.str, (int)failure.reason.size, failure.reason.str);
             this->error.assign((char*)message.str, message.size);
             this->status = PlaybackStatus::Failed;
             return unavailable;
@@ -243,4 +274,4 @@ SimulationFrame SimulationClient::_advance(Arena* arena, F64 delta_seconds, B32 
     this->status = target == this->clock.end ? PlaybackStatus::Finished : PlaybackStatus::Ready;
     return {this->generation, target, FrameAvailability::Ready, this->generator->evaluate(arena, target)};
 }
-}
+} // namespace simulation

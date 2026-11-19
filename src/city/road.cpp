@@ -107,6 +107,8 @@ RoadContext::pipeline_add(PoolHandle handle, render::TilePipelineData* pipeline,
 bool
 RoadContext::update(PoolHandle handle, RoadOverlayOption overlay) noexcept
 {
+    prof_scope_marker;
+
     Road* road = {};
     if (!this->roads->item_from_handle(handle, &road)) return false;
     road->overlay_option_cur = overlay;
@@ -130,6 +132,8 @@ RoadContext::update(PoolHandle handle, RoadOverlayOption overlay) noexcept
 void
 RoadContext::agent_counts_update(PoolHandle handle, const simulation::LinkOccupancyFrame& counts) noexcept
 {
+    prof_scope_marker;
+
     Road* road = {};
     if (!this->roads->item_from_handle(handle, &road)) return;
     if (counts.generation == road->network.view.generation &&
@@ -147,7 +151,8 @@ RoadContext::agent_counts_update(PoolHandle handle, const simulation::LinkOccupa
     ScratchScope scratch = ScratchScope(&road->allocator.arena, 1);
     Span<shader::LinkAgentCount> output = span_alloc<shader::LinkAgentCount>(scratch.arena, road->link_counts.size);
     // Upload the retained complete counts to each frame's buffer, including while buffering.
-    for (U64 index = 0; index < output.size; ++index) output[index].agent_count = road->link_counts[index];
+    for (U64 index = 0; index < output.size; ++index)
+        output[index].agent_count = road->link_counts[index];
     render::mapped_buffer_add(road->link_agent_count_buffer, output);
 }
 
@@ -194,7 +199,7 @@ _road_build_cpu(Arena* arena, Road* road, const RoadBuildInput& input)
     road->object_id_base = (U64(1) << 63) | first_id;
     road->link_counts = span_alloc<U32>(road->allocator.arena, link_count);
     Span<RoadSegmentCorners> corners = _road_corners_build(arena, input.network.view,
-        input.default_road_width, input.ecef_to_local, road->object_id_base);
+                                                           input.default_road_width, input.ecef_to_local, road->object_id_base);
     _road_bvh_create(&road->pending_bvh, corners, 10);
 }
 
@@ -210,7 +215,7 @@ _road_upload(Road* road)
     road->colormap_handle = render::buffer_load_sync(thread, colormap, render::BufferType_StorageBuffer, S("road colormap"));
     road->segment_buffer_handle = render::buffer_load_sync(thread, road->pending_bvh.road_segment_buffer_sorted, render::BufferType_StorageBuffer, S("road segments"));
     road->link_agent_count_buffer = render::mapped_buffer_create<shader::LinkAgentCount>(road->allocator.arena, thread,
-                                                                                       render::BufferType_StorageBuffer, S("link agent counts"), road->link_counts.size);
+                                                                                         render::BufferType_StorageBuffer, S("link agent counts"), road->link_counts.size);
 }
 
 // BVH functions /////////////////////////////
@@ -222,7 +227,8 @@ _road_quick_select(Span<BoundingBox> center_buffer, U32 split_axis, U32 start_id
     // Scenario networks can contain hundreds of thousands of ordered links.
     // A fixed last-element pivot degenerates on already spatially sorted input.
     std::nth_element(center_buffer.data + start_idx, center_buffer.data + k, center_buffer.data + end_idx,
-        [split_axis](const BoundingBox& a, const BoundingBox& b) { return a.center.v[split_axis] < b.center.v[split_axis]; });
+                     [split_axis](const BoundingBox& a, const BoundingBox& b)
+                     { return a.center.v[split_axis] < b.center.v[split_axis]; });
 }
 
 g_internal Rng2F32
@@ -406,7 +412,8 @@ _road_corners_build(Arena* arena, const simulation::NetworkGeometryView& network
     {
         U64 end = begin + 1;
         while (end < keys.size && keys[end].from == keys[begin].from && keys[end].to == keys[begin].to &&
-               keys[end].origid == keys[begin].origid) ++end;
+               keys[end].origid == keys[begin].origid)
+            ++end;
         if (end - begin == 2)
         {
             const auto& first = network.links.data[keys[begin].link_index];
@@ -449,8 +456,8 @@ _road_corners_build(Arena* arena, const simulation::NetworkGeometryView& network
             segment.corners[corner] = vec_2f32((F32)vertices[corner].x, (F32)vertices[corner].y);
     }
     if (degenerate_count) log_user_error(push_str8f(scratch.arena,
-        "Road geometry: %llu links have no planar length; replay links retained.\n",
-        (unsigned long long)degenerate_count));
+                                                    "Road geometry: %llu links have no planar length; replay links retained.\n",
+                                                    (unsigned long long)degenerate_count));
     corners.size = output_count;
     return corners;
 }

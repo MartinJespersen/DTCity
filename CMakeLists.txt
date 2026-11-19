@@ -155,6 +155,7 @@ if(BUILD_CITY)
   find_package(meshoptimizer CONFIG REQUIRED)
   find_package(magic_enum CONFIG REQUIRED)
   add_executable(city)
+  set_target_properties(city PROPERTIES OUTPUT_NAME City)
   # Use simdjson's explicit error-code API in both the application and library sources.
   target_compile_definitions(city PRIVATE SIMDJSON_EXCEPTIONS=0
       DTCITY_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders")
@@ -307,21 +308,27 @@ endif()
 # install
 if(BUILD_CITY AND BUILD_SIMULATOR)
   set(DTCITY_PACKAGE_DIR "${CMAKE_BINARY_DIR}/dist" CACHE PATH "Directory for the portable application bundle")
-  set(DTCITY_PACKAGE_SIMULATOR_DATABASE "${CMAKE_SOURCE_DIR}/simulator/database/eskiltuna_test.sqlite"
-      CACHE FILEPATH "Simulator database to package; empty omits the database")
 
   install(TARGETS city Simulator RUNTIME DESTINATION . COMPONENT Runtime)
-  install(DIRECTORY data/assets data/textures data/fonts DESTINATION data COMPONENT Runtime)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_target_properties(city Simulator PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+    install(CODE "
+      set(runtime_executables \"$<TARGET_FILE:city>\" \"$<TARGET_FILE:Simulator>\")
+      include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallLinuxRuntime.cmake\")
+    " COMPONENT Runtime)
+  endif()
+  install(FILES docs/usage-guide.pdf DESTINATION . COMPONENT Runtime)
+  install(DIRECTORY data/assets data/fonts DESTINATION data COMPONENT Runtime)
+  # Textures are currently embedded in models; a clean checkout has no textures folder.
+  install(DIRECTORY DESTINATION data/textures COMPONENT Runtime)
+  install(DIRECTORY data/textures/ DESTINATION data/textures COMPONENT Runtime OPTIONAL)
   install(FILES ${SPIRV_BINARY_FILES} DESTINATION data/shaders/bin COMPONENT Runtime)
   install(DIRECTORY simulator/fonts DESTINATION simulator COMPONENT Runtime)
-  if(DTCITY_PACKAGE_SIMULATOR_DATABASE)
-    if(EXISTS "${DTCITY_PACKAGE_SIMULATOR_DATABASE}")
-      install(FILES "${DTCITY_PACKAGE_SIMULATOR_DATABASE}" DESTINATION simulator/database
-              RENAME eskiltuna_test.sqlite COMPONENT Runtime)
-    else()
-      message(STATUS "Packaging without a simulator database: ${DTCITY_PACKAGE_SIMULATOR_DATABASE} does not exist")
-    endif()
-  endif()
+  install(PROGRAMS simulator/scripts/import_playback_sqlite.py DESTINATION simulator/scripts COMPONENT Runtime)
+  install(FILES simulator/scripts/requirements.txt DESTINATION simulator/scripts COMPONENT Runtime)
+  # Create writable scenario folders without bundling local inputs or generated output.
+  install(DIRECTORY DESTINATION simulator/input COMPONENT Runtime)
+  install(DIRECTORY DESTINATION simulator/output COMPONENT Runtime)
 
   add_custom_target(package-runtime
     COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}" --config "$<CONFIG>"

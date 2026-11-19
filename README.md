@@ -30,7 +30,7 @@ apt-get update && apt-get install -y \
     zip \
 	unzip \
     tar \
-    cmake \
+    cmake clang lld patchelf \
     libvulkan1 \
     libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev wayland-protocols extra-cmake-modules
 ```
@@ -39,59 +39,55 @@ To test the application for linux with WSL2 with docker, run the following comma
 docker compose up -d --build
 docker compose exec city
 apt update && apt install -y libvulkan1
-./city
+./City
 ```
 
-## 1. Create build directory
+## Configure and build
 
-The CMakePresets.json file in the project root consists of 3 different build configurations for both x64 windows and x64 linux. 
+All presets use Ninja. The shared toolchain defaults to MSVC on Windows and
+Clang on Linux. On Windows, use an x64 Developer Command Prompt. On Ubuntu,
+install `clang`, `lld`, and `ninja-build` along with the prerequisites above.
+Set `VCPKG_ROOT` before configuring. Presets require CMake 3.21 or newer.
 
-The combinations are:
-* debug-windows
-* debug-linux
-* release-windows
-* release-linux
-* profile-windows
-* profile-linux
+The client executable is `City` (`City.exe` on Windows). Its CMake target is `city`.
 
-An example of setting up the build for the debug preset for windows is shown below:
-- cmake --preset=debug-windows
+| Configure/build preset | Application | Configuration |
+| --- | --- | --- |
+| `debug-no-asan` | City | Debug, tests enabled, ASan disabled |
+| `debug-asan` | City | Debug, tests and ASan enabled |
+| `profile` | City | RelWithDebInfo, Tracy enabled |
+| `release` | City | Release |
+| `debug-simulator` | Simulator | Debug, ASan enabled |
+| `profile-simulator` | Simulator | RelWithDebInfo, Tracy enabled |
+| `release-simulator` | Simulator | Release |
+| `release-static-windows` | Both | Windows release with the static MSVC runtime |
 
-For each of the 3 different build configurations, a build directory is created (build/<configuration_name>).
-The different build configurations are: debug, release and profile.
-
-To build for debug on either windows or linux, run the following commands:
-- cmake --build build/debug
-
-### Simulator debug build on Windows and Linux
-
-Use the same preset commands on both systems:
+Configure and build with the same preset name on Windows and Linux:
 
 ```sh
-cmake --preset debug-simulator
-cmake --build --preset debug-simulator
+cmake --preset debug-no-asan
+cmake --build --preset debug-no-asan
 ```
 
-This preset requires CMake 3.21 or newer and Ninja. It selects MSVC on Windows
-and Clang on Linux, with AddressSanitizer enabled. On Windows, run it from the
-x64 Developer Command Prompt. On Ubuntu, install Clang, LLD, and Ninja with
-`sudo apt install clang lld ninja-build`, along with the Linux prerequisites above.
-Outputs go to `simulator/build/Windows/debug-simulator/` or
-`simulator/build/Linux/debug-simulator/`. The preset replaces `debug-simulator-linux`.
+City output is in `build/<Windows|Linux>/<preset>/`. Simulator-only output is in
+`simulator/build/<Windows|Linux>/<preset>/`. Debug and profile builds have
+separate directories. Old platform-specific and Windows Clang presets are
+removed; existing build directories are not moved or deleted. Configure the new
+preset before using it rather than reusing an old Clang compiler cache.
 
-For Zed, keep the `Debug Simulator` task (F8) set to the two preset commands
-above. Set `Run Simulator Debug` (F7) to
-`cmake -P cmake/RunSimulator.cmake`, with the project root as its working
-directory. The launcher selects the executable and working directory for the
-current OS. Zed task files are ignored by Git and must be updated on each machine.
+To build the main test executable:
 
-For profiling, use `profile-simulator` with the same configure and build commands.
-It enables Tracy and optimization, with AddressSanitizer disabled. It replaces
-`profile-simulator-linux` and uses the `profile-simulator` output folder on each OS.
-Set Zed's `Simulator Profile Build` (Shift+F8) to these profile commands, and
-`Run Simulator Profile` (Shift+F7) to
-`cmake -Dsimulator_preset=profile-simulator -P cmake/RunSimulator.cmake`.
+```sh
+cmake --build --preset debug-no-asan --target city_tests
+```
 
+The launch scripts select the executable and working directory for the current
+OS. For example:
+
+```sh
+cmake -Dcity_preset=profile -P cmake/RunCity.cmake
+cmake -Dsimulator_preset=profile-simulator -P cmake/RunSimulator.cmake
+```
 ### Windows release with static dependencies
 
 Build both DTCity and the simulator with static libraries and the static MSVC runtime:
@@ -101,8 +97,8 @@ cmake --preset release-static-windows
 cmake --build --preset release-static-windows
 ```
 
-The executables are `build/win/release-static/city.exe` and
-`build/win/release-static/Simulator.exe`. The preset disables debug instrumentation,
+The executables are `build/Windows/release-static-windows/City.exe` and
+`build/Windows/release-static-windows/Simulator.exe`. The preset disables debug instrumentation,
 AddressSanitizer, and Tracy. It uses `x64-windows-static` instead of
 `x64-windows-static-md`, which still depends on the shared MSVC runtime.
 
@@ -112,22 +108,64 @@ To build and collect both executables and their runtime files into a portable fo
 cmake --build --preset package-release-static-windows
 ```
 
-This creates `build/win/release-static/dist` containing both executables, `data/`
-(models, textures, fonts, and compiled shaders), and `simulator/fonts/` and
-`simulator/database/`. Downloaded caches and shader source files are excluded.
+This creates `build/Windows/release-static-windows/dist` containing both executables, `usage-guide.pdf`, `data/`
+(models, textures, fonts, and compiled shaders), plus `simulator/fonts/`,
+`simulator/scripts/`, and empty `simulator/input/` and `simulator/output/` folders.
+The scripts folder includes the scenario importer and its `requirements.txt`.
+Databases, local scenario inputs, generated outputs, downloaded caches, and shader
+source files are excluded. The legacy `simulator/database/` directory is not installed.
 Resource lookup prefers files beside the executables, so the folder can be moved
 and launched from another working directory. Development builds still fall back
 to the source-tree resource paths.
 
 Override the output folder with `-DDTCITY_PACKAGE_DIR=C:/path/to/dist` when configuring.
-By default, the bundle includes `simulator/database/eskiltuna_test.sqlite` if it exists.
-Set `-DDTCITY_PACKAGE_SIMULATOR_DATABASE=C:/path/to/playback.sqlite` to package another
-database (renamed to `eskiltuna_test.sqlite`), or set the variable to an empty string to
-omit the database and select one in the simulator UI. Packaging updates existing
-files without deleting the output folder; use a fresh output folder for a clean release.
+Packaging updates existing files without deleting the output folder; use a fresh
+output folder for a clean release. Existing scenario files are preserved on reinstall.
+
+To import scenarios in the installed bundle, put each pair of `events.xml` and
+`network.xml` in `simulator/input/<scenario>/`. With Python installed, run these
+commands from the bundle root (`python3` can be used on Linux):
+
+```powershell
+python -m pip install -r simulator/scripts/requirements.txt
+python simulator/scripts/import_playback_sqlite.py
+```
+
+The importer writes each database and its diagnostics to `simulator/output/`,
+which is also the simulator's scenario directory. Input and output defaults are
+relative to the installed script, so invoking it by absolute path also works from
+another working directory. Use a writable bundle location. Python and its
+dependencies are not bundled. See [Simulator scenario import](#simulator-scenario-import)
+for CRS settings and explicit input/output options.
 
 Windows and graphics driver components (including Vulkan/OpenGL) are still required
 on the destination machine. Cesium ion credentials and network access are not bundled.
+
+### Linux bundle and CI artifacts
+
+On Ubuntu, install `patchelf` along with the build dependencies, then build both
+applications and collect their runtime files:
+
+```bash
+cmake --preset release -DBUILD_SIMULATOR=ON \
+    -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+    -DDTCITY_PACKAGE_DIR="$PWD/dist/DTCity"
+cmake --build --preset release --target package-runtime
+cmake -Dbundle_dir="$PWD/dist/DTCity" -P cmake/VerifyRuntime.cmake
+```
+
+The Linux bundle has the same layout, with `City` and `Simulator` executables.
+Required shared libraries outside the system library directories are installed
+in `lib/`, with relative library search paths. System libraries and graphics
+drivers remain required on the destination machine. The CI build targets Ubuntu
+24.04; it does not establish compatibility with older distributions.
+
+The [publish workflow](.github/workflows/publish.yml) builds a Windows ZIP and an
+Ubuntu 24.04 tar.gz archive. Each archive contains a top-level `DTCity/` folder.
+It runs on pushes to `releases`, pushes of `v*` tags, and manual workflow runs.
+Download the archives from the workflow run's **Artifacts** section, then create
+the GitHub release and attach the archives manually. The workflow does not
+create, publish, or modify GitHub releases, including when triggered by a tag.
 
 ### Linux crash reports
 
@@ -166,7 +204,7 @@ simulator/input/<scenario>/network.xml
 ```
 
 Run `python simulator/scripts/import_playback_sqlite.py` from the repository
-root. The script creates `simulator/output/<scenario>.sqlite` and
+or installed bundle root. The script creates `simulator/output/<scenario>.sqlite` and
 `<scenario>.import.jsonl`. Defaults are relative to the script, independent of
 the working directory. Scenario folders discover `events.xml` recursively.
 Pass a single events file to import only that scenario:
@@ -354,8 +392,8 @@ before configuring. Simulator-only presets use the smaller manifest in
 are disabled.
 
 With `ASAN_ENABLED=ON`, use `x64-windows-static-md-asan` for MSVC or
-`x64-linux-asan` for Clang on Linux. The host toolchains and the `debug-linux`
-preset select these variants. CMake rejects mismatched allocator and application
+`x64-linux-asan` for Clang on Linux. The `debug-asan` and `debug-simulator` presets select these variants
+through the shared host toolchain. CMake rejects mismatched allocator and application
 ASan settings. Use a fresh build directory when changing the toolchain or triplet.
 
 The ASan dependency includes a small patch that restores poisoning of unused bytes

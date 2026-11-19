@@ -161,12 +161,6 @@ city_update(City* city, async::ThreadPool* thread_pool, RoadOverlayOption road_o
         DLLPushBack(city->task_list.first, city->task_list.last, road_task_list_elem);
     }
 
-    // input:
-    // - Bounding box (in 3D to include height)
-    //  - Using local coordinates from cesium library?
-    // - texture handle of texture to use
-    //
-
     Road* road = {};
     bool road_exists = ctx->road_context->get(city->road, &road);
     B32 road_overlay_changed = road_exists && road->overlay_option_cur != road_overlay_option;
@@ -280,9 +274,9 @@ city_update(City* city, async::ThreadPool* thread_pool, RoadOverlayOption road_o
             render_resources->agent_config[enum_class_s32(simulation::AgentType::Car)] = {
                 .asset_file_name = S("car.glb"), .model_forward_dir = glm::vec3(0.0, 0.0, 1.0)};
             render_resources->agent_config[enum_class_s32(simulation::AgentType::Bicycle)] = {.asset_file_name = S("bike.glb"),
-                                                                                  .model_forward_dir =
-                                                                                      glm::vec3(-1.0, 0.0, 0.0),
-                                                                                  .model_to_world_scale = 1.0};
+                                                                                              .model_forward_dir =
+                                                                                                  glm::vec3(-1.0, 0.0, 0.0),
+                                                                                              .model_to_world_scale = 1.0};
             async::AsyncTaskStatus<AgentModelLoadTask>* agent_task_state =
                 async::async_task_run(ctx->thread_pool, agent_models_load_task, std::move(model_load_task), "Agent Model Load");
 
@@ -563,7 +557,7 @@ g_internal void
 _city_tile_batch_draw(City* city, cesium::TilesetRenderer* tileset, cesium::TileDrawBatch* batch,
                       RoadOverlayOption overlay_option)
 {
-    prof_frame_marker;
+    prof_scope_marker;
     for (U32 part = 0; part < ArrayCount(batch->mesh_bvh_entries); ++part)
     {
         TileMeshBvhEntry& entry = batch->mesh_bvh_entries[part];

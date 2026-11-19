@@ -298,17 +298,9 @@ render_ctx_destroy()
 }
 
 void
-render_frame(Vec2U32 framebuffer_dim, B32* in_out_framebuffer_resized, Vec2S64 mouse_cursor_pos,
-             MappedHandle<void> camera_handle_void)
+render_frame_wait()
 {
-    prof_scope_marker;
-    prof_frame_marker;
-    ScratchScope scratch = ScratchScope(0, 0);
     vulkan::Context* vk_ctx = vulkan::ctx_get();
-
-    U64 frame_index = vk_ctx->current_frame;
-    vmaSetCurrentFrameIndex(vk_ctx->asset_manager->allocator, frame_index);
-
     U64 frame_wait_value = 0;
     if (vk_ctx->in_flight_fence_sem.count >= MAX_FRAMES_IN_FLIGHT)
     {
@@ -323,6 +315,19 @@ render_frame(Vec2U32 framebuffer_dim, B32* in_out_framebuffer_resized, Vec2S64 m
         fence_wait_info.pValues = &frame_wait_value;
         VK_CHECK_RESULT(vkWaitSemaphores(vk_ctx->device, &fence_wait_info, UINT64_MAX));
     }
+}
+
+void
+render_frame(Vec2U32 framebuffer_dim, B32* in_out_framebuffer_resized, Vec2S64 mouse_cursor_pos,
+             MappedHandle<void> camera_handle_void)
+{
+    prof_scope_marker;
+    prof_frame_marker;
+    ScratchScope scratch = ScratchScope(0, 0);
+    vulkan::Context* vk_ctx = vulkan::ctx_get();
+
+    U64 frame_index = vk_ctx->current_frame;
+    vmaSetCurrentFrameIndex(vk_ctx->asset_manager->allocator, frame_index);
 
     // delete everyting in the deletion queue as all the command using its ressource have
     // finished execution at this point
@@ -788,7 +793,7 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
         node->index_alloc = asset_index_buffer->item.span_alloc;
         node->road_segment_alloc = asset_dummy_storage_buffer->item.span_alloc;
         node->link_agent_count_alloc = link_agent_counts_loaded ? asset_link_agent_counts->item.span_alloc
-                                                            : asset_dummy_storage_buffer->item.span_alloc;
+                                                                : asset_dummy_storage_buffer->item.span_alloc;
         if (road_segment_loaded)
         {
             node->road_segment_alloc = asset_road_segment_buffer->item.span_alloc;
@@ -842,7 +847,6 @@ is_resource_loaded(Image handle)
     AssetItem<vulkan::TextureHandle>* asset = 0;
     return is_resource_loaded(handle, &asset);
 }
-
 
 Image
 Image::texture_handle_create() noexcept

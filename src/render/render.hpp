@@ -85,8 +85,10 @@ struct QueuedResource
     QueuedResource() noexcept;
     QueuedResource(Image image) noexcept;
     QueuedResource(Buffer buffer) noexcept;
-    explicit operator Image() const noexcept;
-    explicit operator Buffer() const noexcept;
+    explicit
+    operator Image() const noexcept;
+    explicit
+    operator Buffer() const noexcept;
 };
 
 struct MeshHandle
@@ -503,7 +505,8 @@ render_ctx_destroy();
 void
 render_frame(Vec2U32 framebuffer_dim, B32* in_out_framebuffer_resized, Vec2S64 mouse_cursor_pos,
              MappedHandle<void> camera_handle_void);
-
+void
+render_frame_wait();
 void
 gpu_work_update();
 void
