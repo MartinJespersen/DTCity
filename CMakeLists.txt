@@ -317,7 +317,7 @@ if(BUILD_CITY AND BUILD_SIMULATOR)
       include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallLinuxRuntime.cmake\")
     " COMPONENT Runtime)
   endif()
-  install(FILES docs/usage-guide.pdf DESTINATION . COMPONENT Runtime)
+  install(FILES README.md DESTINATION . COMPONENT Runtime)
   install(DIRECTORY data/assets data/fonts DESTINATION data COMPONENT Runtime)
   # Textures are currently embedded in models; a clean checkout has no textures folder.
   install(DIRECTORY DESTINATION data/textures COMPONENT Runtime)

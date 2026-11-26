@@ -3,7 +3,8 @@
 This document describes the implemented import, transport, and playback
 contracts. [Unimplemented design](#unimplemented-design) lists the remaining
 work separately. The application layer overview and scenario road implementation are
-in [Design.md](Design.md).
+in [Design.md](Design.md). [Playback timing](time_sync.md) gives a shorter
+overview of clock advancement, buffering, and the application frame loop.
 
 Each scenario has one SQLite database with `nodes`, `links`, `network`, and
 `events`. The importer preserves network attributes as columns and replaces node

@@ -300,6 +300,7 @@ render_ctx_destroy()
 void
 render_frame_wait()
 {
+    prof_scope_marker;
     vulkan::Context* vk_ctx = vulkan::ctx_get();
     U64 frame_wait_value = 0;
     if (vk_ctx->in_flight_fence_sem.count >= MAX_FRAMES_IN_FLIGHT)
@@ -308,7 +309,6 @@ render_frame_wait()
     }
     if (frame_wait_value != 0)
     {
-        prof_scope_marker_named("Wait for frame");
         VkSemaphoreWaitInfo fence_wait_info{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
         fence_wait_info.pSemaphores = &vk_ctx->in_flight_fence_sem.semaphore;
         fence_wait_info.semaphoreCount = 1;

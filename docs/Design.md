@@ -76,7 +76,10 @@ not survive that memory. City therefore keeps its own visual cache instead of
 retaining pointers into a previous simulation frame.
 
 Background tasks retain their inputs until completion or retirement. The frame
-loop polls results and never waits for network, terrain, or GPU work.
+loop polls network, terrain, road-build, and upload completion. Rendering still
+waits for a reusable frame slot and a swapchain image, and swapchain recreation
+waits for device idle. See [playback timing](time_sync.md) for the distinction
+between evaluated simulation time and display time.
 
 Further reading:
 
@@ -192,8 +195,8 @@ struct NetworkLinkView
 struct NetworkGeometryView
 {
     U64 generation;
-    Buffer<const glm::dvec3> node_positions;
-    Buffer<const NetworkLinkView> links;
+    Span<const glm::dvec3> node_positions;
+    Span<const NetworkLinkView> links;
 };
 ```
 

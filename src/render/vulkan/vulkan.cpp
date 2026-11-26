@@ -119,9 +119,10 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
 
     VkImage swapchain_image = swapchain_resource->image_resources.data[image_index].image;
     // ~mgj: Render scope (Tracy Profiler documentation says this is necessary)
+    VkCommandBuffer current_cmd_buf = vk_ctx->command_buffers.data[current_frame];
+    VkResult result_vk = vkBeginCommandBuffer(current_cmd_buf, &beginInfo);
     {
-        VkCommandBuffer current_cmd_buf = vk_ctx->command_buffers.data[current_frame];
-        VkResult result_vk = vkBeginCommandBuffer(current_cmd_buf, &beginInfo);
+        TracyVkZone(vk_ctx->tracy_ctx[current_frame], current_cmd_buf, "All Rendering"); // NOLINT
         if (result_vk)
         {
             exit_with_error("failed to begin recording command buffer!");
@@ -226,7 +227,7 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
         swapchain_resource->shared_attachment_images_initialized = true;
         swapchain_resource->object_id_images_initialized.data[image_index] = true;
         {
-            TracyVkZone(vk_ctx->tracy_ctx[current_frame], current_cmd_buf, "Render"); // NOLINT
+            TracyVkZone(vk_ctx->tracy_ctx[current_frame], current_cmd_buf, "Render Pipelines"); // NOLINT
 
             VkExtent2D swapchain_extent = swapchain_resource->swapchain_extent;
             VkImageView color_image_view = swapchain_resource->color_image_resource.image_view_resource.image_view;
@@ -446,14 +447,13 @@ command_buffer_record(U32 image_index, U32 current_frame, Vec2S64 mouse_cursor_p
                 vk_ctx->hovered_object_id = *object_id;
             }
         }
+    }
+    TracyVkCollect(vk_ctx->tracy_ctx[current_frame], current_cmd_buf);
 
-        TracyVkCollect(vk_ctx->tracy_ctx[current_frame], current_cmd_buf);
-
-        VkResult result = vkEndCommandBuffer(current_cmd_buf);
-        if (result)
-        {
-            exit_with_error("failed to record command buffer!");
-        }
+    VkResult result = vkEndCommandBuffer(current_cmd_buf);
+    if (result)
+    {
+        exit_with_error("failed to record command buffer!");
     }
     ScratchEnd(scratch);
 }

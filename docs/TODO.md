@@ -1,46 +1,44 @@
-# Final project fixes TODO:
-- Final linux test on work PC
-- Test from github
-- Area should depend on the Scenario 
-  - However what to do about custom geometry?
-- Finish Readme showing how to
-  - using python script to build layer
-  - compile and run simulator and city client
-- Finish documentation of software
-  - Investigate how well LLM does this. (Prasad)
-  
+# Remaining work
 
-# features
-- Make debug logging internal to layer.
-- Ring buffer should be used and its state (how much it is filled up) should be what is controlling when new data should be fetched 
-- Agent pr road visualization
-  - heap map?
-* chunk_list should not allow chunk items with count larger than capacity
-* For Cpp Allocator
-  * Should work on arrays and initializer lists as well
-  * std::construct_at and std::destroy_at could be used instead of what is done at the moment.
-* 3D geometry
-  <!--* include LOD2 geometry-->
-  * Get 3D geometry from host path
-  * Create window to list 5-by-5km geometry with corresponding connection point.
-* Make application work on arm arhitecture 
-  * Make app work on MACOS
+This backlog contains open work and proposals. Implemented behavior is documented
+in the [documentation index](README.md); detailed playback extensions are listed
+under [unimplemented design](simulation_network_streaming.md#unimplemented-design).
 
-# Future Improvements:
-* Improve BufferInfo creation and especially the render interface functions.
-* Descriptor set layouts are badly handled at the moment and the how it is allocated, used and destroyed should be improved.
-* Layers should compile as separate units
-* Error handling improvements - error handling should not be ExitWithError everywhere
-* Consider testing and how to do it
-* Improve the HTTP library implementation
-  * Probably consider using a cross platform library only instead of a mix
-* Threads in asset store should manage have more than one available command buffer in the thread command pool.
-* Linux support:
-  * HTTP client implementation improvements on linux (move away from httplib)
-* Make executable stand alone:
-  * What to do about shaders
-    * compiled directly into executable?
-  * What to do about assets and textures that are not part of executable
-* Add performance tests in developer workflow and in Github Actions
-* Asset management changes
-  * Use a list of fences for draw and compute calls that waits for asynchrounously loaded assets
+## Release validation
+
+- Run the final Linux test on the work PC.
+- Test the Windows and Linux artifacts downloaded from GitHub Actions.
+- Review documentation completeness, including the proposed evaluation of
+  LLM-generated documentation with Prasad.
+
+## Features and platform support
+
+- Derive the displayed area from the selected scenario. Decide how custom
+  geometry should interact with scenario-driven area selection.
+- Add a user-facing local-geometry selector and a catalogue of 5-by-5 km geometry
+  with connection points. Loading a hard-coded local tileset path already exists.
+- Support ARM and macOS.
+
+## Memory and interfaces
+
+- Make debug logging internal to each layer.
+- Enforce the chunk-list invariant that item count does not exceed capacity.
+- Extend allocator construction support for arrays and initializer lists;
+  consider `std::construct_at` and `std::destroy_at`.
+- Improve buffer-upload creation and the render interface.
+- Improve descriptor-set layout allocation, use, and destruction.
+- Improve error handling where `exit_with_error` terminates the application.
+
+## Performance and verification
+
+- Measure event-buffer occupancy and stalls before deciding whether to replace
+  the existing two-window prefetch with a ring buffer.
+- Define any additional heat-map behavior beyond the existing directed-link
+  **Vehicle count** overlay.
+- Identify remaining HTTP problems before proposing changes to the shared
+  libcurl implementation.
+- Review command-buffer availability in asset-worker command pools.
+- Review completion tracking for asynchronously loaded assets and draw/compute
+  work while keeping resource waits out of the frame update path.
+- Identify missing test coverage and add performance checks to the developer
+  workflow and GitHub Actions. The incremental-build benchmark already exists.

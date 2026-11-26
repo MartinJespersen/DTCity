@@ -16,32 +16,32 @@
   },
   {
     "label": "Debug Build (No ASan)",
-    "command": "cmake --preset debug-no-asan && cmake --build --preset debug-no-asan",
+    "command": "cmake --build --preset debug-no-asan",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
     "label": "Release Build",
-    "command": "cmake --preset release && cmake --build --preset release",
+    "command": "cmake --build --preset release",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
     "label": "Profile Build",
-    "command": "cmake --preset profile && cmake --build --preset profile",
+    "command": "cmake --build --preset profile",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
     "label": "Debug Simulator",
-    "command": "cmake --preset debug-simulator && cmake --build --preset debug-simulator",
+    "command": "cmake --build --preset debug-simulator",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
     "label": "Simulator Profile Build",
-    "command": "cmake --preset profile-simulator && cmake --build --preset profile-simulator",
+    "command": "cmake --build --preset profile-simulator",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
     "label": "Simulator Release Build",
-    "command": "cmake --preset release-simulator && cmake --build --preset release-simulator",
+    "command": "cmake --build --preset release-simulator",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
@@ -96,7 +96,7 @@
   },
   {
     "label": "Build Tests",
-    "command": "cmake --preset debug-no-asan && cmake --build --preset debug-no-asan --target city_tests",
+    "command": "cmake --build --preset debug-no-asan --target city_tests",
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {

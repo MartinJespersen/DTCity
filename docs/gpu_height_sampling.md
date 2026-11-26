@@ -40,8 +40,7 @@ BVH versions while the replacement hierarchy is being built or uploaded.
 Each hit returns the mesh's stable registry handle (index and generation) in
 `TileHeightResult::entry_handle`. The shader copies the handle from the winning
 entry, so it remains meaningful after BVH sorting, mesh removal or slot reuse.
-A miss returns a zero handle. Temporary per-agent file logging used to diagnose
-the loaded-parent issue has been removed.
+A miss returns a zero handle.
 
 Agent transforms are recalculated after movement or a changed height. Repeated
 samples of an unchanged height do not repeat ECEF conversion and bounds updates.
@@ -57,8 +56,9 @@ have not yet been collected.
 
 Destroying an in-flight sampler marks its batches for retirement.
 `gpu_work_update()` releases them after completion. No city, agent, or sampler
-pointer is used by deferred retirement. Device-idle waits remain confined to
-renderer shutdown and test executables.
+pointer is used by deferred retirement. Height submission and collection do not
+wait for device idle. The renderer separately waits during shutdown and
+swapchain recreation, and waits for a reusable frame slot during normal drawing.
 
 ## Verification
 

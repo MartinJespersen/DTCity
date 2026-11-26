@@ -1,432 +1,452 @@
-# About
+# DTCity
 
-DTCity is an application for visualizing city data in 3D. 
-The visualization is able to receive bounding box coordinates as input through the command line. Information about roads and buildings are fetched from OpenStreetMap. The information is either visualized in 3D or shown as text in a pop up window, when the object is hovered over.
-A basic simulation of cars are also provided that show support for visualizing mesh data provided through a .gltf or .glb file.
+DTCity visualizes MATSim scenario replays in a 3D city view. It has two desktop applications:
 
-# Usage
-Binary executables for Linux and Windows along with dependencies are attached to each version of the application released on Github. 
-The [usage-guide.pdf](docs/usage-guide.pdf) explains how to use the application after launch. 
+- **City** renders the map, scenario roads, and agents with Vulkan. It owns the playback clock and controls.
+- **Simulator** reads scenario databases and serves their networks and events over HTTP and WebSocket. Its window shows the connection and request status. It replays existing MATSim output; it does not run MATSim itself.
 
-# Build instructions
-
-City uses independent layer unity translation units for incremental compilation.
-See [incremental builds](docs/incremental_builds.md) for the layout, build-time
-comparison mode, and benchmark script.
-
-## Windows Prerequisites
-* Install the Microsoft C/C++ Build Tools to install the MSVC compiler, CMake and vcpkg.
-* Setup environment by running the script: ```vcvarsall.bat x64``` or ```use the x64 Native Tools Command Prompt``` that will automatically run the script when started.
-
-## Linux Prerequisites (Ubuntu/Debian based)
-A docker file is provided showing how to setup a ubuntu based build environment. 
-The required packages can be installed with the following command: 
-```bash
-apt-get update && apt-get install -y \
-    python3 \
-    build-essential \
-    git \
-    curl \
-    zip \
-	unzip \
-    tar \
-    cmake clang lld patchelf \
-    libvulkan1 \
-    libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev wayland-protocols extra-cmake-modules
-```
-To test the application for linux with WSL2 with docker, run the following commands inside WSL2. Make sure to enable WSL integration from the settings inside Docker Desktop with the distro you run the commands from.
-```bash
-docker compose up -d --build
-docker compose exec city
-apt update && apt install -y libvulkan1
-./City
-```
-
-## Configure and build
-
-All presets use Ninja. The shared toolchain defaults to MSVC on Windows and
-Clang on Linux. On Windows, use an x64 Developer Command Prompt. On Ubuntu,
-install `clang`, `lld`, and `ninja-build` along with the prerequisites above.
-Set `VCPKG_ROOT` before configuring. Presets require CMake 3.21 or newer.
-
-The client executable is `City` (`City.exe` on Windows). Its CMake target is `city`.
-
-| Configure/build preset | Application | Configuration |
-| --- | --- | --- |
-| `debug-no-asan` | City | Debug, tests enabled, ASan disabled |
-| `debug-asan` | City | Debug, tests and ASan enabled |
-| `profile` | City | RelWithDebInfo, Tracy enabled |
-| `release` | City | Release |
-| `debug-simulator` | Simulator | Debug, ASan enabled |
-| `profile-simulator` | Simulator | RelWithDebInfo, Tracy enabled |
-| `release-simulator` | Simulator | Release |
-| `release-static-windows` | Both | Windows release with the static MSVC runtime |
-
-Configure and build with the same preset name on Windows and Linux:
-
-```sh
-cmake --preset debug-no-asan
-cmake --build --preset debug-no-asan
-```
-
-City output is in `build/<Windows|Linux>/<preset>/`. Simulator-only output is in
-`simulator/build/<Windows|Linux>/<preset>/`. Debug and profile builds have
-separate directories. Old platform-specific and Windows Clang presets are
-removed; existing build directories are not moved or deleted. Configure the new
-preset before using it rather than reusing an old Clang compiler cache.
-
-To build the main test executable:
-
-```sh
-cmake --build --preset debug-no-asan --target city_tests
-```
-
-The launch scripts select the executable and working directory for the current
-OS. For example:
-
-```sh
-cmake -Dcity_preset=profile -P cmake/RunCity.cmake
-cmake -Dsimulator_preset=profile-simulator -P cmake/RunSimulator.cmake
-```
-### Windows release with static dependencies
-
-Build both DTCity and the simulator with static libraries and the static MSVC runtime:
-
-```powershell
-cmake --preset release-static-windows
-cmake --build --preset release-static-windows
-```
-
-The executables are `build/Windows/release-static-windows/City.exe` and
-`build/Windows/release-static-windows/Simulator.exe`. The preset disables debug instrumentation,
-AddressSanitizer, and Tracy. It uses `x64-windows-static` instead of
-`x64-windows-static-md`, which still depends on the shared MSVC runtime.
-
-To build and collect both executables and their runtime files into a portable folder:
-
-```powershell
-cmake --build --preset package-release-static-windows
-```
-
-This creates `build/Windows/release-static-windows/dist` containing both executables, `usage-guide.pdf`, `data/`
-(models, textures, fonts, and compiled shaders), plus `simulator/fonts/`,
-`simulator/scripts/`, and empty `simulator/input/` and `simulator/output/` folders.
-The scripts folder includes the scenario importer and its `requirements.txt`.
-Databases, local scenario inputs, generated outputs, downloaded caches, and shader
-source files are excluded. The legacy `simulator/database/` directory is not installed.
-Resource lookup prefers files beside the executables, so the folder can be moved
-and launched from another working directory. Development builds still fall back
-to the source-tree resource paths.
-
-Override the output folder with `-DDTCITY_PACKAGE_DIR=C:/path/to/dist` when configuring.
-Packaging updates existing files without deleting the output folder; use a fresh
-output folder for a clean release. Existing scenario files are preserved on reinstall.
-
-To import scenarios in the installed bundle, put each pair of `events.xml` and
-`network.xml` in `simulator/input/<scenario>/`. With Python installed, run these
-commands from the bundle root (`python3` can be used on Linux):
-
-```powershell
-python -m pip install -r simulator/scripts/requirements.txt
-python simulator/scripts/import_playback_sqlite.py
-```
-
-The importer writes each database and its diagnostics to `simulator/output/`,
-which is also the simulator's scenario directory. Input and output defaults are
-relative to the installed script, so invoking it by absolute path also works from
-another working directory. Use a writable bundle location. Python and its
-dependencies are not bundled. See [Simulator scenario import](#simulator-scenario-import)
-for CRS settings and explicit input/output options.
-
-Windows and graphics driver components (including Vulkan/OpenGL) are still required
-on the destination machine. Cesium ion credentials and network access are not bundled.
-
-### Linux bundle and CI artifacts
-
-On Ubuntu, install `patchelf` along with the build dependencies, then build both
-applications and collect their runtime files:
-
-```bash
-cmake --preset release -DBUILD_SIMULATOR=ON \
-    -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-    -DDTCITY_PACKAGE_DIR="$PWD/dist/DTCity"
-cmake --build --preset release --target package-runtime
-cmake -Dbundle_dir="$PWD/dist/DTCity" -P cmake/VerifyRuntime.cmake
-```
-
-The Linux bundle has the same layout, with `City` and `Simulator` executables.
-Required shared libraries outside the system library directories are installed
-in `lib/`, with relative library search paths. System libraries and graphics
-drivers remain required on the destination machine. The CI build targets Ubuntu
-24.04; it does not establish compatibility with older distributions.
-
-The [publish workflow](.github/workflows/publish.yml) builds a Windows ZIP and an
-Ubuntu 24.04 tar.gz archive. Each archive contains a top-level `DTCity/` folder.
-It runs on pushes to `releases`, pushes of `v*` tags, and manual workflow runs.
-Download the archives from the workflow run's **Artifacts** section, then create
-the GitHub release and attach the archives manually. The workflow does not
-create, publish, or modify GitHub releases, including when triggered by a tag.
-
-### Linux crash reports
-
-Fatal signals print a stack report to `stderr` before the process terminates with
-the original signal. Put `llvm-symbolizer` on `PATH` to include function names,
-source files, and line numbers. Keep debug symbols in the executable (`Debug` or
-`RelWithDebInfo`) for source locations. Without the tool, reports include module
-paths and addresses that can be resolved later with GDB.
-
-Symbolization uses local debug files and has a three-second time limit. Reporting
-is best effort if the process state is damaged. Core dumps remain subject to the
-system's core-dump configuration. Existing AddressSanitizer signal handlers are
-preserved in sanitizer builds.
-
-### C Macros
-The following application specific macros are used to enable address sanitization, build tools and profiling:
-* -DBUILD_DEBUG (Additional debug information e.g vulkan validation layer support)
-* -DASAN_ENABLED=ON (enable address sanitizer support)
-* -DTRACY_PROFILE_ENABLE (Enable tracy profiling)
-* -DSHADER_DEBUG=ON (Shader debug information; requires BUILD_DEBUG=ON)
-
-`VK_KHR_shader_relaxed_extended_instruction` is required only when both
-`BUILD_DEBUG` and `SHADER_DEBUG` are enabled. Compiled shaders are kept in each
-build directory under `shaders/bin`, so debug and release builds cannot overwrite
-each other's shaders. Packaging copies the selected build's shaders into `data/shaders/bin`.
-
-CMake presets define these macros based on what type of build configuration is used - debug, release or profile. These defaults can be changed e.g. you might want to enable address sanitization in a profile build.
-
-### Simulator scenario import
-
-Use one folder per scenario:
+Road geometry comes from each scenario's network. The `accessibility` link attribute supplies the road score. Map terrain and 3D tiles are loaded through Cesium Native.
 
 ```text
-simulator/input/<scenario>/events.xml
-simulator/input/<scenario>/network.xml
+MATSim scenario folder          Importer                 Simulator                 City
+  network.xml          ->  import_playback_sqlite.py  ->  scenario.sqlite  ->  roads and agent replay
+  events.xml                                              HTTP + WebSocket
 ```
 
-Run `python simulator/scripts/import_playback_sqlite.py` from the repository
-or installed bundle root. The script creates `simulator/output/<scenario>.sqlite` and
-`<scenario>.import.jsonl`. Defaults are relative to the script, independent of
-the working directory. Scenario folders discover `events.xml` recursively.
-Pass a single events file to import only that scenario:
+The normal workflow is to build both applications, import at least one scenario, start Simulator, and then select that scenario in City. If you already have a packaged build, start with [creating scenario databases](#create-scenario-databases).
+
+## Build both applications
+
+Run the build commands from the repository root. The supported presets target x64 Windows and Linux. All presets use Ninja; the default compilers are MSVC on Windows and Clang on Linux.
+
+### Windows
+
+Install:
+
+- Visual Studio C++ Build Tools with the x64 compiler and Windows SDK.
+- CMake 3.21 or newer, Ninja, and Git, available on `PATH`.
+- A bootstrapped vcpkg checkout.
+
+Use a **Developer PowerShell for Visual Studio** configured for x64. Set `VCPKG_ROOT` to your vcpkg checkout, then configure and build:
 
 ```powershell
-python simulator/scripts/import_playback_sqlite.py --events simulator/input/1_scenario/events.xml
+$env:VCPKG_ROOT = 'C:\path\to\vcpkg'
+$env:VCPKG_MAX_CONCURRENCY = '4'
+cmake --preset release-static-windows "-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$PWD/build/vcpkg-blds-static"
+if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed; fix the error above before building.' }
+cmake --build --preset release-static-windows --parallel 4
 ```
 
-`--events` accepts multiple paths. Use `--network` for an explicit shared network;
-with that override, a flat folder of named events XML files is supported.
-For `city.day 1.xml`, the output name is `city.day 1.sqlite`.
-`--output` changes the destination folder. A shared network is parsed once and
-copied into each scenario database.
+The shorter vcpkg build directory avoids Windows compiler path-length failures
+in dependencies such as Draco when this repository is inside a nested worktree.
+`VCPKG_MAX_CONCURRENCY` limits dependency builds during configuration;
+`--parallel 4` controls the later application build. Both settings can be adjusted
+for your machine. Configuration must finish successfully before building.
 
-The importer writes four application tables:
+This builds both applications with static dependencies and the static MSVC runtime:
+
+```text
+build/Windows/release-static-windows/City.exe
+build/Windows/release-static-windows/Simulator.exe
+```
+
+### Linux (Ubuntu 24.04)
+
+Install the build tools and system development packages:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+    build-essential clang lld cmake ninja-build git curl zip unzip tar \
+    pkg-config autoconf automake libtool patchelf \
+    python3 python3-venv \
+    libvulkan1 libgl1-mesa-dev xorg-dev libwayland-dev \
+    libxkbcommon-dev wayland-protocols extra-cmake-modules
+```
+
+Set `VCPKG_ROOT` to a bootstrapped vcpkg checkout, then configure and build:
+
+```bash
+export VCPKG_ROOT="$HOME/vcpkg"
+cmake --preset release -DBUILD_SIMULATOR=ON -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+cmake --build --preset release --target city Simulator --parallel 4
+```
+
+This creates:
+
+```text
+build/Linux/release/City
+build/Linux/release/Simulator
+```
+
+The `release` preset normally enables and builds only City. `BUILD_SIMULATOR=ON` enables Simulator, and `--target city Simulator` builds both. The City executable starts with a capital letter; its CMake target remains `city`.
+
+CMake installs the project dependencies through vcpkg during configuration, including Cesium Native, FlatBuffers, and the shader compiler. The first configure can take substantially longer than subsequent builds.
+
+### Other build configurations
+
+[CMakePresets.json](CMakePresets.json) defines these configure/build preset pairs:
+
+| Preset | Default application | Configuration |
+| --- | --- | --- |
+| `debug-no-asan` | City | Debug, tests enabled, AddressSanitizer off |
+| `debug-asan` | City | Debug, tests and AddressSanitizer enabled |
+| `profile` | City | RelWithDebInfo, Tracy enabled |
+| `release` | City | Release |
+| `debug-simulator` | Simulator | Debug, AddressSanitizer enabled |
+| `profile-simulator` | Simulator | RelWithDebInfo, Tracy enabled |
+| `release-simulator` | Simulator | Release |
+| `release-static-windows` | Both | Windows Release, static MSVC runtime |
+
+For a shared debug build of both applications on either OS:
+
+```sh
+cmake --preset debug-no-asan -DBUILD_SIMULATOR=ON
+cmake --build --preset debug-no-asan --target city Simulator --parallel 4
+```
+
+Both executables then reside in `build/<Windows|Linux>/debug-no-asan/`. Simulator-only presets use `simulator/build/<Windows|Linux>/<preset>/` instead.
+
+Configure and build with the same preset. Use a fresh build directory when changing the compiler or dependency triplet. See [incremental builds](docs/incremental_builds.md) for the layer build layout and build-time tools.
+
+If `cmake --build` reports a blank build-tool command such as `-j 4 package-runtime`,
+or reports that `build.ninja` is missing, configuration did not produce a usable
+build tree. Check the earlier configure error and
+`<build-directory>/vcpkg-manifest-install.log`, then rerun the configure command.
+A `CMakeCache.txt` file alone does not mean configuration succeeded. If Draco
+reports missing headers that exist at long paths, use the shorter vcpkg build
+directory in the Windows command above. Keep the existing dependency installation;
+deleting it is not required to retry configuration.
+
+## Create scenario databases
+
+The Simulator reads SQLite databases, not the XML files directly. Use the included [importer](simulator/scripts/import_playback_sqlite.py) to create one database per scenario. The same process works in the repository and in an installed bundle.
+
+### 1. Prepare the input folders
+
+Place each matched pair of MATSim files in its own folder:
+
+```text
+simulator/
+  input/
+    1_scenario/
+      events.xml
+      network.xml
+    2_scenario/
+      events.xml
+      network.xml
+  output/
+  scripts/
+    import_playback_sqlite.py
+    requirements.txt
+```
+
+The scenario folder name becomes the database name and the name shown in City. Use unique folder names, including when nesting folders. The directory scan looks recursively for files named `events.xml`, with a `network.xml` beside each one. Decompress `.xml.gz` files before importing.
+
+### 2. Install the Python dependency
+
+Install Python 3 and create an environment from the repository or bundle root.
+
+Windows:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r simulator/scripts/requirements.txt
+```
+
+Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r simulator/scripts/requirements.txt
+```
+
+The importer uses `pyproj` to convert network coordinates. SQLite support is included with Python; a separate SQLite command-line tool is not required.
+
+### 3. Import the scenarios
+
+If the network declares its coordinate reference system, or its nodes have explicit WGS84 `lon` and `lat` attributes, import all scenarios with:
+
+Windows:
+
+```powershell
+.\.venv\Scripts\python.exe simulator/scripts/import_playback_sqlite.py
+```
+
+Linux:
+
+```bash
+.venv/bin/python simulator/scripts/import_playback_sqlite.py
+```
+
+For projected `x` and `y` coordinates without CRS metadata, supply the source CRS. For example, **only if the source coordinates use SWEREF 99 TM**, import one scenario with:
+
+```powershell
+.\.venv\Scripts\python.exe simulator/scripts/import_playback_sqlite.py --events simulator/input/1_scenario --network-crs EPSG:3006
+```
+
+On Linux, use `.venv/bin/python` in place of `.\.venv\Scripts\python.exe`. `--events` also accepts an individual events XML file or multiple files/folders. The importer does not guess the source CRS. A supplied `--network-crs` overrides the XML CRS declaration for `x/y`; explicit `lon/lat` coordinates use WGS84.
+
+The resulting files are:
+
+```text
+simulator/output/
+  1_scenario.sqlite
+  1_scenario.import.jsonl
+  2_scenario.sqlite
+  2_scenario.import.jsonl
+```
+
+Each `.sqlite` file contains everything Simulator needs for that scenario. The `.import.jsonl` file is a diagnostic sidecar, is currently empty after a successful import, and is not used for playback.
+
+The default input and output paths are relative to the script, so they also work when the script is invoked from another directory. Explicit relative `--output` paths are relative to your current working directory.
+
+### Import options and stored data
+
+| Option | Purpose |
+| --- | --- |
+| `--events PATH [PATH ...]` | Import selected event files or scenario folders; defaults to `simulator/input/`. |
+| `--network FILE` | Use one shared network for all selected event files instead of adjacent `network.xml` files. |
+| `--network-crs CRS` | Specify the source CRS for node `x/y`, such as `EPSG:3006`. |
+| `--output DIRECTORY` | Change the output folder; defaults to `simulator/output/`. |
+| `--limit-events N` | Import at most N source events per file while keeping the complete network; `0` means all events. |
+| `--batch-size N` | Set the number of events per database insert batch; defaults to `50000`. |
+
+Simulator discovers databases directly inside `simulator/output/`. If you use a different output folder, copy the finished `.sqlite` files into that directory before starting Simulator. The legacy `simulator/database/` directory is not used.
+
+The importer creates four tables:
 
 | Table | Contents |
 | --- | --- |
-| `nodes` | One row per node, with original XML attributes as columns and `id` as primary key. |
-| `links` | One row per link, with original XML attributes as columns and `id` as primary key. |
-| `network` | Root and container attributes only, distinguished by `record_type`. |
-| `events` | Every event: sequence, time, original type name, optional vehicle/person/link IDs, and movement fields. |
+| `nodes` | All network nodes, with IDs and ECEF `x/y/z` coordinates in metres (`EPSG:4978`). |
+| `links` | All directed links, endpoints, length, free-flow speed, and source attributes such as `accessibility`. |
+| `network` | Network and container metadata, including the stored CRS. |
+| `events` | Event ID, time, original type name, vehicle/person/link IDs, and relative position. |
 
-Network records include unused links and isolated nodes. Source IDs remain
-strings. The importer replaces node `x/y/z` with WGS84 ECEF metres
-(`EPSG:4978`). Supplied longitude/latitude attributes remain source values.
-The simulator and client read ECEF directly; neither converts coordinates.
-All network attributes become TEXT columns with their original names, including
-`id`, `from`, `to`, `freespeed`, and `permlanes`. Nested named attributes become
-columns on their owner, such as `origid` and `averageElevation`. Unknown
-attributes are retained. Except for converted `x/y/z` and normalized CRS metadata,
-values keep their original spelling and precision;
-missing values are NULL. Only the metadata table uses the structural
-`record_type` column; node and link rows are identified by `id`. There are no derived OSM IDs, renamed coordinate fields, or import JSON.
+Network XML attributes, including nested named attributes, become columns. Raw XML and its formatting are not stored. All event types are imported, but only the explicit event fields above are retained; arbitrary extra event attributes are not stored.
 
-All nodes require coordinates; all links require valid endpoints and finite,
-non-negative length and free-flow speed. Install the conversion dependency with:
+The importer validates coordinates, link endpoints, event timestamps, and supplied event link references. It builds indexes and checks database integrity before replacing the destination. A failed import preserves that scenario's previous database. Close Simulator and other programs using a database before importing a replacement. Do not delete active SQLite journal or WAL files to bypass a busy-database error.
 
-```powershell
-py -m pip install -r simulator/scripts/requirements.txt
+A successful import does not imply every event type has a City replay handler. Unknown types stop playback with an error. The current handlers cover link entry/exit, traffic entry/exit, boarding/alighting, departure/arrival, activity start/end, and `stuckAndAbort`. `personMoney`, `personScore`, and `travelled` are accepted without a spatial update.
+
+## Run City and Simulator together
+
+### Runtime requirements and map configuration
+
+Both applications require a graphical desktop. City requests Vulkan 1.3 and the renderer's required GPU features; Simulator uses OpenGL 3.3. Install a suitable graphics driver. City currently rejects CPU Vulkan devices such as `llvmpipe`, including when that is the only device exposed by WSL.
+
+The default map area uses Cesium ion terrain. Create a `.env` file in the repository root, or in the bundle root for an installed build:
+
+```dotenv
+CESIUM_ION_ACCESS_TOKEN=your_access_token_here
 ```
 
-For projected `x/y`, pass `--network-crs EPSG:3006` if the source is SWEREF 99 TM,
-or use the source `coordinateReferenceSystem` in XML. No source CRS is guessed.
-Explicit `lon/lat` uses WGS84. Source `z` is passed through the CRS transformation;
-for a 2D source CRS it is ellipsoid height in metres, defaulting to zero if absent.
-No vertical datum is inferred. Stored network CRS metadata is normalized to
-`EPSG:4978`. Coordinate conversion runs in bounded batches before publication.
-Regenerate databases imported before this ECEF contract; source-coordinate
-`x/y/z` databases are no longer compatible.
-Duplicate attribute names, metadata names colliding with `record_type`, or names
-within one table differing only in ASCII case fail instead of losing data. XML formatting and
-nested attribute Java class descriptors are not stored.
+Use a token with access to the required ion assets and allow network access for tile downloads. Enter the value without shell syntax or surrounding quotes. City searches for `.env` from its working directory through its parents; start it from the repository or bundle root for the commands below. Credentials are not included in packages.
 
-Every event type is imported, including activities, person departures/arrivals,
-boarding, money, and custom events. `event_type` stores the exact source
-name. Only the explicit event columns are stored; additional event attributes
-are not serialized into a JSON column.
-`vehicle_id` stores the source `vehicle` attribute; `person_id` is separate. Either can be null.
+The optional `CESIUM_ION_TERRAIN_ASSET_ID` changes the default terrain asset (otherwise asset `1`). `CESIUM_ION_RASTER_OVERLAY_ASSET_ID` enables an ion raster overlay.
 
-All event types use their source names in the same TEXT `event_type` column;
-there is no numeric whitelist or separate type-name column. For every event
-type, a supplied `link` must identify a network link and a supplied
-`relativePosition` must be finite and between 0 and 1. Omitted attributes remain
-NULL. Missing vehicle IDs do not cause events to be dropped.
-Link validation runs in the importer; no database triggers are installed.
+### Start the two applications
 
-All events require a type and finite timestamp. Equal-time order uses the
-original `event_id`. `--limit-events` counts all source events per file and
-keeps the full network; `--batch-size` controls inserts. The diagnostic sidecar
-is retained for publication compatibility and is empty on successful imports.
+Import at least one scenario first. Open two terminals in the repository root. Start **Simulator in terminal 1**, leave it running, and then start **City in terminal 2**:
 
-Before parsing XML, the importer checks every output database and diagnostics
-destination. It rejects active journal files and busy destinations early.
-Windows also checks for idle handles that prevent replacement. These checks
-are repeated before publication because availability can change during import.
-Progress output reports node/link counts, event counts and simulation time,
-then the indexing, validation, and publication stages.
+| Build | Terminal 1 | Terminal 2 |
+| --- | --- | --- |
+| Windows release | `.\build\Windows\release-static-windows\Simulator.exe` | `.\build\Windows\release-static-windows\City.exe` |
+| Linux release | `./build/Linux/release/Simulator` | `./build/Linux/release/City` |
+| Windows shared debug | `.\build\Windows\debug-no-asan\Simulator.exe` | `.\build\Windows\debug-no-asan\City.exe` |
+| Linux shared debug | `./build/Linux/debug-no-asan/Simulator` | `./build/Linux/debug-no-asan/City` |
 
-Each database is built and validated in temporary storage on the destination
-filesystem. Publication replaces the database after its connections close.
-An import or replacement failure preserves the previous database. Close SQLite
-users before replacing a database with an active WAL or journal; the importer
-does not delete those recovery files. Other scenario databases are unchanged.
+For an installed bundle, open both terminals in the extracted bundle root:
 
-Verify the importer with:
+| OS | Terminal 1 | Terminal 2 |
+| --- | --- | --- |
+| Windows | `.\Simulator.exe` | `.\City.exe` |
+| Linux | `./Simulator` | `./City` |
 
-```powershell
-python -m unittest discover -s tests/simulator -p "test_import_*.py"
-```
+Simulator starts its server automatically on port `8080`. City connects to `http://127.0.0.1:8080` and `ws://127.0.0.1:8080/ws` automatically. Keep both applications running. Only one WebSocket client can connect at a time.
 
-### Simulator network and event transport
+### Select and play a scenario
 
-The simulator reads the `nodes`, `links`, `network`, and `events` tables from
-scenario databases in `simulator/output/`. Regenerate older databases from XML.
-Network revisions are derived from stored contents; no version tables are added
-to the database.
+In City's **Interaction** panel:
 
-`GET /scenarios/{encoded_name}/network` returns a FlatBuffers `NetworkSnapshot`
-with file identifier `DTNW`, `format_version = 1`, and content type
-`application/vnd.dtcity.network+flatbuffers`. It includes complete ECEF node
-positions, directed links, accessibility, exact source IDs, scenario, and revision.
-Source column tables preserve every original attribute name and TEXT value,
-including unknown attributes and the distinction between NULL and empty text.
-There is no JSON serialization or coordinate conversion in the network path.
+1. Under **Area**, select the map area that matches the scenario. The default is **Eskiltuna**.
+2. Under **Scenarios**, select the imported scenario. The initial **None** selection does not load a network or replay agents.
+3. Wait for the network and initial events to load. **Play** is checked by default; clear it to pause and check it to resume.
+4. Use **Road overlay** to show accessibility. Values in `[0, 1]` are valid scores; links with missing or invalid scores remain usable and are shown without a score.
 
-The simulator retains one read-only connection and one immutable binary snapshot
-for the active scenario. The first network request builds the snapshot; later
-requests reuse it until a database change, replacement, reload, or scenario switch
-invalidates the cache. In-flight replies retain shared ownership of their bytes.
-The client verifies the response and constructs its runtime network once on the
-HTTP worker, retaining its own aligned snapshot storage for source attributes
-and string views. Event and metadata messages remain JSON.
+Playback starts at the first event. The **Fetch period (seconds)** control changes the requested event-window size, not the playback speed. Playback pauses while waiting for event coverage. Seeking is not implemented; select **None** and then the scenario again to restart it.
 
-The shared schema is `src/simulation/network_snapshot.fbs`. CMake uses the
-FlatBuffers package from vcpkg to generate the C++ accessors before building the
-client, simulator, or tests. Update both applications together; the network
-endpoint has no JSON fallback. See the
-[network transport design](docs/simulation_network_streaming.md#http-network-contract).
+Area and scenario selection are separate. Areas are currently defined in [src/entrypoint.cpp](src/entrypoint.cpp); selecting a scenario does not automatically move the map to its location. The **Aarhus** option refers to a local tileset path, and **Aarhus (ion)** requires access to its configured ion asset. To add another map area or change the local tileset path, update the area definitions and rebuild. Bounding-box command-line arguments from older usage guides are not applied by the current implementation.
 
-WebSocket metadata contains a name and its own time range for each scenario.
-Event requests carry `name`, `playback`, `period`, `request_id`,
-`network_revision`, and `replay_from_start`. Normal requests return all events
-in `[playback, playback + period)`. History requests return all events before
-`playback + period`. The client starts at the first event and then requests
-contiguous intervals; each interval has a distinct request ID.
+The Simulator's **Playback DB** field and **Load DB** button load the database used for its status/timeline display and invalidate cached playback data. They do not register arbitrary files as scenarios. City discovers scenario names from the files in `simulator/output/`; select the scenario in City to control playback. Simulator also attempts to open `1_scenario.sqlite` for this display at startup. A message that this default file is missing does not prevent other valid scenario files from being discovered.
 
-`EventStream` replies carry exact source type names, `event_id`, `time`,
-optional `vehicle_id`/`person_id`/`link_id`, optional `relative_position`,
-and `freeflow_speed` joined from the link on the server. Missing links have
-null speed. Equal-time order uses `event_id`. No geometry is repeated in events.
-Revision mismatches and invalid scenarios/databases return explicit errors.
+### Troubleshooting
 
-`simulation::SimulationClient` now owns playback. Call `start(pool, settings)`,
-then `update(frame_arena, PlaybackInput)` to receive a complete `SimulationFrame`.
-`PlaybackInput` supplies the scenario, elapsed frame seconds, play/pause flag,
-and fetch period. The client owns the playback clock; it starts at the first
-source event and pauses when event coverage is missing. Seeks are not supported.
-Metadata, status/errors, and link occupancy are separate APIs. Workers build the
-immutable ECEF network. `SnapshotGenerator` owns person/vehicle replay state,
-applies events on the owner thread, and evaluates vehicle poses without changing
-that state. City owns terrain adjustment, culling, and retained visual data.
+| Symptom | Check |
+| --- | --- |
+| City has no scenarios | Start Simulator first, check port `8080`, and put databases directly in `simulator/output/`. Restart City after importing new files so it requests metadata again. |
+| Connection fails or is rejected | Close other City instances or WebSocket clients. Check Simulator's status. `http://127.0.0.1:8080/health` should return `ok`. |
+| Roads or agents are outside the view | Check the selected **Area**, the source CRS used during import, and that the selected scenario contains movement events for that area. |
+| Map loading fails | Check `.env`, ion asset access, and network connectivity. Check the local tileset path if using **Aarhus**. |
+| Import reports a missing source CRS | Supply the network's actual CRS with `--network-crs`; do not choose a CRS solely to make the import pass. |
+| Import cannot replace a database | Close Simulator and SQLite tools that have it open, and recover any outstanding SQLite journal normally. |
+| Playback stops with an event error | Read the error in City. Unknown event types, missing required IDs/links, or invalid state need to be corrected or supported in the replay code. |
+| Vulkan device selection fails under WSL | Check the exposed device and driver support. The current client skips software CPU devices. |
 
-Unknown event types, missing required links, and invalid supplied values stop
-playback with the event ID, type, and reason. Registered `personMoney`,
-`personScore`, and `travelled` events are accepted without spatial changes.
-`travelled` requires a person ID; separate arrival/activity events update the
-person's location and activity state. An optional missing
-traffic-entry fraction keeps the vehicle unpositioned until a later event.
-During buffering or failure, city continues to draw the last complete scene;
-camera and UI remain responsive.
+In debug builds, detailed asset and HTTP logs are written under `debug/` relative to the working directory. Linux fatal-signal reports go to `stderr`; `llvm-symbolizer` on `PATH` and a Debug/RelWithDebInfo build provide source locations.
 
-`PlaybackSettings` configures the server URL and queue spacing (zero selects
-7.5 m). Node `x/y/z` must contain finite ECEF metres. Source CRS interpretation
-and conversion belong entirely to the importer.
-See the [streaming design](docs/simulation_network_streaming.md).
+## Package a build
 
-Scenario metadata is requested after each successful WebSocket handshake,
-including reconnects. The server accepts one WebSocket client at a time; close
-other application copies or the browser viewer before connecting. Development
-servers discover databases under this checkout's `simulator/output` directory.
+Packaging requires both `BUILD_CITY` and `BUILD_SIMULATOR` to be enabled.
 
-Test discovery across a rejected connection and a subsequent disconnect with
-an isolated loopback server (no running Simulator is needed):
+Windows, after configuring the release build above:
 
 ```powershell
-py tests/simulator/test_metadata_reconnect.py build/Windows/debug-no-asan/tests/city_tests.exe
+cmake --build --preset package-release-static-windows --parallel 4
+cmake -Dbundle_dir=build/Windows/release-static-windows/dist -P cmake/VerifyRuntime.cmake
 ```
 
-Exercise playback startup, contiguous event windows, stale reply rejection,
-and retained scenes on failure through the real HTTP/WebSocket client:
+Linux, after configuring the release build above:
+
+```bash
+cmake --build --preset release --target package-runtime --parallel 4
+cmake -Dbundle_dir=build/Linux/release/dist -P cmake/VerifyRuntime.cmake
+```
+
+The commands above assume the default destination, `<build-directory>/dist`.
+If `DTCITY_PACKAGE_DIR` was set during an earlier configure, `package-runtime`
+still uses that cached destination. Pass the same directory as `bundle_dir`
+when verifying; the verifier does not read the CMake cache. On Windows, inspect
+the selected destination with:
 
 ```powershell
-py tests/simulator/test_playback_stream.py build/Windows/debug-no-asan/tests/city_tests.exe
+Select-String -Path build/Windows/release-static-windows/CMakeCache.txt -Pattern '^DTCITY_PACKAGE_DIR:'
 ```
 
+Run verification only after the packaging build succeeds.
 
-### Mimalloc and AddressSanitizer
+### Set a custom package directory
 
-The application, Simulator, and base-layer tests replace global C++ `new`/`delete`
-with mimalloc, including ASan builds. All use mimalloc 3.5.3 from the
-[`vcpkg-ports/mimalloc`](vcpkg-ports/mimalloc/README.md) overlay. Set `VCPKG_ROOT`
-before configuring. Simulator-only presets use the smaller manifest in
-`simulator/`; other presets use the root manifest. Detailed allocator statistics
-are disabled.
+After configuring the release build above, set `DTCITY_PACKAGE_DIR` to the
+absolute directory where you want the bundle. Configure, build, and verify using
+the same path:
 
-With `ASAN_ENABLED=ON`, use `x64-windows-static-md-asan` for MSVC or
-`x64-linux-asan` for Clang on Linux. The `debug-asan` and `debug-simulator` presets select these variants
-through the shared host toolchain. CMake rejects mismatched allocator and application
-ASan settings. Use a fresh build directory when changing the toolchain or triplet.
+Windows (PowerShell):
 
-The ASan dependency includes a small patch that restores poisoning of unused bytes
-at the end of rounded allocation blocks. Without it, the overflow probe misses a
-one-byte write past a 64-byte allocation. The overlay's `asan.patch` applies
-this correction and supplies MSVC-compatible ASan build flags. CRT `malloc`/`free` are not overridden.
-This integration does not provide all the diagnostics or quarantine behavior of
-ASan's own heap allocator; mimalloc reports poisoned-memory accesses through ASan.
+```powershell
+$package_dir = 'C:/Apps/DTCity'
+cmake --preset release-static-windows "-DDTCITY_PACKAGE_DIR=$package_dir"
+cmake --build --preset package-release-static-windows --parallel 4
+cmake "-Dbundle_dir=$package_dir" -P cmake/VerifyRuntime.cmake
+```
 
-With `BUILD_TESTS=ON`, build `city_tests`, `arena_debug_tests`, `utm_tests`, and
-`mimalloc_counter_probe`. The counter probe checks sustained allocation with
-allocator statistics disabled.
-ASan configurations also provide `mimalloc_asan_probe`. Run
-`ctest --test-dir <build-directory>/tests -R "^(city_tests|arena_debug|utm_tests|mimalloc_counter|mimalloc_asan_.*)$" --output-on-failure`.
-The ASan probes
-check allocation ownership and poisoned boundaries, and run deliberate overflow
-and use-after-free accesses in separate processes, requiring an ASan error report.
+Linux:
 
+```bash
+package_dir="$HOME/apps/DTCity"
+cmake --preset release -DBUILD_SIMULATOR=ON -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+    "-DDTCITY_PACKAGE_DIR=$package_dir"
+cmake --build --preset release --target package-runtime --parallel 4
+cmake "-Dbundle_dir=$package_dir" -P cmake/VerifyRuntime.cmake
+```
 
-With Vulkan headers, a loader, and `glslangValidator` installed, `BUILD_TESTS=ON`
-also provides `model_lod_compute_test`. Build it and run
-`ctest --test-dir <build-directory>/tests -R model_lod_compute --output-on-failure`.
-It runs the production agent LOD compute shader on a hardware or software Vulkan
-device and checks indirect commands, instance offsets, dispatch boundaries, and
-buffer reuse, plus transfer-write visibility through the production upload barrier. It skips when no suitable compute device is available. Vulkan
-validation, including synchronization validation, is enabled when installed.
-The shader layout and graphics interface checks can be run separately with
-`python3 tests/render/test_shader_layouts.py --glslang <glslangValidator> --glm-include <include-directory>`.
+Replace `package_dir` with your preferred writable location. Keep the quotes to
+support paths with spaces. CMake saves `DTCITY_PACKAGE_DIR` in that build's
+`CMakeCache.txt`; later package builds use it until you change it. Setting this
+option changes the bundle destination, not the build directory.
 
-With GLFW available, `swapchain_sync_test` checks 128 acquire/render/present cycles
-with synchronization validation. It skips if the display, validation layer, or a
-suitable Vulkan device is unavailable. On Linux, a headless software run is:
-`VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a <build-directory>/tests/swapchain_sync_test`.
-The optional `--legacy-scopes` argument reproduces the old presentation hazards;
-`model_lod_compute_test <shader.spv> --legacy-upload-sync` omits the upload barrier
-to check that synchronization validation detects the transfer hazard.
+To restore the default destination, configure again with the default path:
+
+```powershell
+# Windows
+cmake --preset release-static-windows "-DDTCITY_PACKAGE_DIR=$PWD/build/Windows/release-static-windows/dist"
+```
+
+```bash
+# Linux
+cmake --preset release -DBUILD_SIMULATOR=ON -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+    "-DDTCITY_PACKAGE_DIR=$PWD/build/Linux/release/dist"
+```
+
+Then use the default packaging and verification commands at the start of this
+section. Changing the destination does not move or delete an existing bundle.
+
+### Install to a chosen directory
+
+After building both applications, use `cmake --install` with `--prefix` to choose an installation directory. This installs both executables, their runtime resources, and the scenario importer. It does not build the applications, so complete the build first.
+
+Windows (PowerShell):
+
+```powershell
+$install_dir = "$env:LOCALAPPDATA/DTCity"
+cmake --install build/Windows/release-static-windows --prefix "$install_dir" --component Runtime
+cmake "-Dbundle_dir=$install_dir" -P cmake/VerifyRuntime.cmake
+```
+
+Linux:
+
+```bash
+install_dir="$HOME/apps/DTCity"
+cmake --install build/Linux/release --prefix "$install_dir" --component Runtime
+cmake "-Dbundle_dir=$install_dir" -P cmake/VerifyRuntime.cmake
+```
+
+Set `install_dir` to your preferred absolute path. Quoting the path allows directory names with spaces. Use a directory you can write to, because imports and caches also write inside the installation. Create `.env` in this directory, import scenarios into its `simulator/output/`, and launch both applications from here using the [installed-bundle commands](#start-the-two-applications).
+
+`--prefix` applies to that installation command only. To change the destination
+used by future package builds, [set a custom package directory](#set-a-custom-package-directory).
+
+### Installed contents
+
+The bundle contains:
+
+```text
+City / City.exe
+Simulator / Simulator.exe
+README.md                   build, import, and run instructions
+data/                       models, fonts, textures, and compiled shaders
+lib/                        non-system shared libraries on Linux
+simulator/
+  fonts/
+  scripts/                  importer and requirements.txt
+  input/                    empty; add scenario XML here
+  output/                   empty; imported databases go here
+```
+
+Local scenarios, databases, caches, Python, Python dependencies, and credentials are not bundled. Use a writable location for imports and caches. System libraries and graphics drivers are still required on the destination machine. Linux packaging uses `patchelf` to make bundled library paths relative; the CI build targets Ubuntu 24.04.
+
+Installation updates existing files without clearing the destination, preserving scenario files already there. Use a new destination for a clean package. The bundled README contains the current scenario workflow; links to repository source files and developer documentation require a source checkout.
+
+The [publish workflow](.github/workflows/publish.yml) produces Windows ZIP and Ubuntu 24.04 tar.gz artifacts, each containing a `DTCity/` directory. It runs on pushes to `releases`, `v*` tags, and manual runs. Download artifacts from the workflow run; attaching them to a GitHub release is a separate manual step.
+
+## Development and verification
+
+Run the importer tests after installing its Python dependency:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests/simulator -p "test_import_*.py"
+```
+
+On Linux, replace the interpreter with `.venv/bin/python`.
+
+Build and run the main C++ tests:
+
+```sh
+cmake --preset debug-no-asan
+cmake --build --preset debug-no-asan --target city_tests
+ctest --test-dir build/Windows/debug-no-asan -R '^city_tests$' --output-on-failure
+```
+
+Use `build/Linux/debug-no-asan` for the Linux test directory. The build preset targets City by default, so test executables must be requested explicitly. Additional tests in [tests/CMakeLists.txt](tests/CMakeLists.txt) cover arenas, network loading, coordinates, allocator behavior, and Vulkan rendering.
+
+`BUILD_DEBUG`, `ASAN_ENABLED`, `TRACY_PROFILE_ENABLE`, and `SHADER_DEBUG` are CMake options. `SHADER_DEBUG` requires `BUILD_DEBUG` and adds a GPU extension requirement. Shaders are compiled into each build directory and copied into the bundle during packaging. The ASan presets select matching dependency triplets; see the [mimalloc overlay](vcpkg-ports/mimalloc/README.md) for allocator integration.
+
+The client downloads an immutable network through FlatBuffers over HTTP. Simulator caches that snapshot for the active scenario; events and metadata use JSON over WebSocket. City applies the events and constructs the visible replay state. Build the two applications from the same revision so their protocol and network schema agree.
+
+Further reading:
+
+- [Documentation index](docs/README.md)
+- [Layer design](docs/Design.md)
+- [Scenario network and event streaming](docs/simulation_network_streaming.md)
+- [Incremental builds](docs/incremental_builds.md)
+- [GPU height sampling](docs/gpu_height_sampling.md)

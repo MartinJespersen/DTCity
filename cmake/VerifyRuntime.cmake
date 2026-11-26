@@ -8,7 +8,7 @@ if(WIN32)
 endif()
 foreach(required_file IN ITEMS
     "City${executable_suffix}" "Simulator${executable_suffix}"
-    usage-guide.pdf simulator/scripts/import_playback_sqlite.py
+    README.md simulator/scripts/import_playback_sqlite.py
     simulator/scripts/requirements.txt)
   if(NOT EXISTS "${bundle_dir}/${required_file}")
     message(FATAL_ERROR "Missing bundle file: ${required_file}")
