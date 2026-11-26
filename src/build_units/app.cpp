@@ -9,7 +9,6 @@
 #include "render/render_inc.hpp"
 #include "draw/draw.hpp"
 #include "misc/misc_inc.hpp"
-#include "osm/osm.hpp"
 #include "cesium/cesium_tileset.hpp"
 #include "city/city_inc.hpp"
 #include "entrypoint.hpp"

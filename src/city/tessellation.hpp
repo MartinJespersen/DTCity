@@ -4,7 +4,6 @@
 
 #include "render/render.hpp"
 #include "misc/geometry.hpp"
-#include "osm/osm.hpp"
 
 namespace city
 {
@@ -18,13 +17,10 @@ enum RoadSegmentCornerCoord
     RoadSegmentCornerCoord_Count
 };
 
-#define ROAD_OVERLAY_OPTIONS            \
-    X(None, "None")                     \
-    X(Bikeability_ft, "Bikeability_ft") \
-    X(Bikeability_tf, "Bikeability_tf") \
-    X(Walkability_tf, "Walkability_tf") \
-    X(Walkability_ft, "Walkability_ft") \
-    X(AgentCount, "Agent count")
+#define ROAD_OVERLAY_OPTIONS \
+    X(None, "None") \
+    X(Accessibility, "Accessibility") \
+    X(AgentCount, "Vehicle count")
 
 enum RoadOverlayOption : U32
 {

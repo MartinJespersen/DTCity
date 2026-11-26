@@ -53,7 +53,7 @@ tile_pipeline_create(Context* vk_ctx, String8 shader_path)
         {.location = 2, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(render::TileVertex, overlay_uv)},
     };
     return _vulkan_tile_pipeline_create(vk_ctx, shader_path, "tile_vert.spv", "tile_frag.spv",
-                                         {attributes, ArrayCount(attributes)});
+                                        {attributes, ArrayCount(attributes)});
 }
 
 g_internal void
@@ -78,7 +78,7 @@ road_tile_pipeline_create(Context* vk_ctx, String8 shader_path)
         {.location = 3, .binding = 0, .format = VK_FORMAT_R32_UINT, .offset = offsetof(render::TileVertex, road_segment_idx)},
     };
     return _vulkan_tile_pipeline_create(vk_ctx, shader_path, "road_tile_vert.spv", "road_tile_frag.spv",
-                                         {attributes, ArrayCount(attributes)});
+                                        {attributes, ArrayCount(attributes)});
 }
 
 g_internal void
@@ -95,9 +95,9 @@ road_tile_rendering(render::MappedHandle<void> mapped_camera_handle, TilePipelin
             .buffer = node->road_segment_alloc.buffer,
             .range = node->road_segment_alloc.size,
         };
-        VkDescriptorBufferInfo way_agent_count_info = {
-            .buffer = node->way_agent_count_alloc.buffer,
-            .range = node->way_agent_count_alloc.size,
+        VkDescriptorBufferInfo link_agent_count_info = {
+            .buffer = node->link_agent_count_alloc.buffer,
+            .range = node->link_agent_count_alloc.size,
         };
         VkWriteDescriptorSet push_writes[] = {
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -109,7 +109,7 @@ road_tile_rendering(render::MappedHandle<void> mapped_camera_handle, TilePipelin
              .dstBinding = 2,
              .descriptorCount = 1,
              .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-             .pBufferInfo = &way_agent_count_info},
+             .pBufferInfo = &link_agent_count_info},
         };
         cmd_push_descriptor_set_khr(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline_layout, 0,
                                     ArrayCount(push_writes), push_writes);
@@ -199,7 +199,7 @@ blend_3d_pipeline_create(String8 shader_path)
 
     VkPipelineMultisampleStateCreateInfo multisampling{};
     multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisampling.sampleShadingEnable = VK_TRUE;
+    multisampling.sampleShadingEnable = VK_FALSE;
     multisampling.rasterizationSamples = vk_ctx->msaa_samples;
     multisampling.minSampleShading = 1.0f;
 
@@ -1311,7 +1311,7 @@ _vulkan_model_compute_prepare(Span<render::AgentMeshInstanceBatch> mesh_batches,
 
 g_internal Pipeline
 _vulkan_tile_pipeline_create(Context* vk_ctx, String8 shader_path, const char* vert_file, const char* frag_file,
-                              Span<VkVertexInputAttributeDescription> attributes)
+                             Span<VkVertexInputAttributeDescription> attributes)
 {
     ScratchScope scratch = ScratchScope(&vk_ctx->arena, 1);
 
@@ -1386,7 +1386,7 @@ _vulkan_tile_pipeline_create(Context* vk_ctx, String8 shader_path, const char* v
 
     VkPipelineMultisampleStateCreateInfo multisampling{};
     multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisampling.sampleShadingEnable = VK_TRUE;
+    multisampling.sampleShadingEnable = VK_FALSE;
     multisampling.rasterizationSamples = vk_ctx->msaa_samples;
     multisampling.minSampleShading = 1.0f;
 
@@ -1463,7 +1463,7 @@ _vulkan_tile_pipeline_create(Context* vk_ctx, String8 shader_path, const char* v
 
 g_internal void
 _vulkan_tile_render_begin(Context* vk_ctx, VkCommandBuffer cmd_buffer, Pipeline* pipeline,
-                           render::MappedHandle<void> mapped_camera_handle)
+                          render::MappedHandle<void> mapped_camera_handle)
 {
     vkCmdBindPipeline(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline);
     SwapchainResources* swapchain_resources = vk_ctx->swapchain_resources;

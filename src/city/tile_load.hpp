@@ -108,9 +108,6 @@ _tile_load_mesh_reprocess_task_start(TileLoadState* state, cesium::TileRenderRes
                                      PoolHandle bvh_handle, U64 mesh_processor_generation);
 g_internal void
 _tile_load_task_completions_update(TileLoadState* state);
-g_internal B32
-_tile_load_road_mesh_process(Arena* arena, Span<render::TileVertex> vertices, Span<U32> indices, void* user_data,
-                             render::TileMeshParts* out_mesh);
 g_internal async::AsyncTaskContinuation<TileLoadTaskState>
 _tile_load_mesh_reprocess_task(async::ThreadInfo info, async::AsyncTaskStatus<TileLoadTaskState>* status);
 g_internal void

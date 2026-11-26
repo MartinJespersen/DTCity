@@ -24,7 +24,7 @@ struct TilePipelineNode
     U32 index_count;
     BufferAllocation vertex_alloc;
     BufferAllocation road_segment_alloc;
-    BufferAllocation way_agent_count_alloc;
+    BufferAllocation link_agent_count_alloc;
     TilePipelinePushConstants push_constants;
 };
 

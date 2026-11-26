@@ -104,65 +104,67 @@ TEST_CASE("tile height ray starts above bounds and preserves ellipsoid height un
 
 TEST_CASE("tile height results reject stale epochs agents requests and moved positions")
 {
-    city::Agent agent = {};
+    simulation::EntityPose agent = {};
+    city::AgentVisual visual = {};
     agent.handle = {1, 3};
-    agent.height = 7;
-    agent.height_request_id = 100;
+    visual.entity_handle = agent.handle;
+    visual.height = 7;
+    visual.height_request_id = 100;
     agent.ecef_coord_cur = {4000000, 3000000, 2000000};
     city::AgentHeightRequest request = {100, 9, agent.handle, agent.ecef_coord_cur, 200};
     city::TileHeightResult result = {100, 180, true, {12, 3}};
     SUBCASE("complete current result")
     {
-        CHECK(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK(agent.height == 20);
-        CHECK(agent.height_request_id == 0);
-        CHECK(agent.transform_dirty);
+        CHECK(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK(visual.height == 20);
+        CHECK(visual.height_request_id == 0);
+        CHECK(visual.transform_dirty);
     }
     SUBCASE("unchanged height does not rebuild the transform")
     {
-        agent.height = 20;
-        CHECK(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK_FALSE(agent.transform_dirty);
-        CHECK(agent.height_request_id == 0);
+        visual.height = 20;
+        CHECK(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK_FALSE(visual.transform_dirty);
+        CHECK(visual.height_request_id == 0);
     }
     SUBCASE("unchanged height preserves a pending movement update")
     {
-        agent.height = 20;
-        agent.transform_dirty = true;
-        CHECK(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK(agent.transform_dirty);
+        visual.height = 20;
+        visual.transform_dirty = true;
+        CHECK(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK(visual.transform_dirty);
     }
     SUBCASE("streaming epoch changed")
     {
-        CHECK_FALSE(city::agent_height_result_apply(&agent, request, result, 10));
-        CHECK(agent.height == 7);
-        CHECK(agent.height_request_id == 100);
+        CHECK_FALSE(city::agent_height_result_apply(&visual, agent, request, result, 10));
+        CHECK(visual.height == 7);
+        CHECK(visual.height_request_id == 100);
     }
     SUBCASE("agent slot was reused")
     {
         agent.handle.gen_id = 4;
-        CHECK_FALSE(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK(agent.height == 7);
+        CHECK_FALSE(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK(visual.height == 7);
     }
     SUBCASE("newer query already exists")
     {
-        agent.height_request_id = 101;
-        CHECK_FALSE(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK(agent.height_request_id == 101);
+        visual.height_request_id = 101;
+        CHECK_FALSE(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK(visual.height_request_id == 101);
     }
     SUBCASE("agent moved too far")
     {
         agent.ecef_coord_cur.x += 6;
-        CHECK_FALSE(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK(agent.height == 7);
-        CHECK(agent.height_request_id == 0);
+        CHECK_FALSE(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK(visual.height == 7);
+        CHECK(visual.height_request_id == 0);
     }
     SUBCASE("a miss keeps the old height")
     {
         result.hit = false;
-        CHECK_FALSE(city::agent_height_result_apply(&agent, request, result, 9));
-        CHECK(agent.height == 7);
-        CHECK(agent.height_request_id == 0);
-        CHECK_FALSE(agent.transform_dirty);
+        CHECK_FALSE(city::agent_height_result_apply(&visual, agent, request, result, 9));
+        CHECK(visual.height == 7);
+        CHECK(visual.height_request_id == 0);
+        CHECK_FALSE(visual.transform_dirty);
     }
 }

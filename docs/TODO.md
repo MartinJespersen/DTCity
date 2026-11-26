@@ -1,99 +1,44 @@
+# Remaining work
 
-# Simulator regressions
-- [ ] [P1] Preserve explicit protocol message IDs in `src/city/simulator_shared_interface.hpp`: MetadataRequest = 4, Stream = 3, and ServerUpdate = 6. The current implicit values (1, 2, and 3) prevent mixed client/server versions from communicating. If a protocol break is intended, add protocol version handling.
-- [ ] [P2] Supply playback bounds for each discovered scenario in `simulator/simulator.c` and `simulator/metadata.cpp`. Metadata currently assigns the UI database's time range to every scenario, so the client can exclude events from databases with different ranges. Add coverage with databases that have different time bounds; both sample databases currently share the same bounds.
-- [ ] [P2] Resolve duplicate scenario names in `simulator/scenarios.cpp`. Files such as `city.sqlite` and `city.db` both become `city`, and either selection opens the first matching file. Reject ambiguous names or assign unique identifiers, and add coverage for duplicate filename stems.
+This backlog contains open work and proposals. Implemented behavior is documented
+in the [documentation index](README.md); detailed playback extensions are listed
+under [unimplemented design](simulation_network_streaming.md#unimplemented-design).
 
-# Refactor
-- Config should be moved to static array of struct or a static initialized global variable in separate file
-- ChunkList implementation having a max capacity? What happens when whole chunks are inserted?
-- Improve buffer loading; reconsider the use of BufferInfo and BufferType and buffer_load_sync
-- Improve
+## Release validation
 
-# Project TODO:
-- Make debug logging internal to layer.
-- Look at potential memory leaks. What to do about arenas and allocators?
-- Ability to change camera for each agent?
-- Visualize multiple scenarios (with dashboard for changing them)
-  - Visualization -> simulation communication for scenario change 
-- Ring buffer should be used and its state (how much it is filled up) should be what is controlling when new data should be fetched 
-- Agent pr road visualization
-  - heap map?
+- Run the final Linux test on the work PC.
+- Test the Windows and Linux artifacts downloaded from GitHub Actions.
+- Review documentation completeness, including the proposed evaluation of
+  LLM-generated documentation with Prasad.
 
-# features
-* chunk_list should not allow chunk items with count larger than capacity
-* delete draw flush and related code
-* Osm data visualizer should not be affected by netascore not showing
-* Use the OSM data for showing data about buildings
-  * buildings need to be rendered included in compute pass as well
-* simplify render interface (a little too verbose at the moment)
-* Logging should be improved to not always print to console 
-  * Create memory viewer
-* For Cpp Allocator
-  * Should work on arrays and initializer lists as well
-  * std::construct_at and std::destroy_at could be used instead of what is done at the moment.
-* 3D geometry
-  <!--* include LOD2 geometry-->
-  * Get 3D geometry from host path
-  * Create window to list 5-by-5km geometry with corresponding connection point.
-* Make application work on arm arhitecture 
-  * Make app work on MACOS
-* Create visualizer for arena allocations
-* Make shader bin directory be build specific (so that recompilation is triggered if other build type is used)
-* Asset management changes
-  * Improve the threading in the asset manager (e.g. too many mutexes are used at the moment)
-  * Use a list of fences for draw and compute calls that waits for asynchrounously loaded assets
+## Features and platform support
 
-# Debug Log Suggestions
-* arena: alloc, push, pop and releases
-* HTTP debug log
-# Documentation
-* Explain the use of NetAScore Environment variable.
+- Derive the displayed area from the selected scenario. Decide how custom
+  geometry should interact with scenario-driven area selection.
+- Add a user-facing local-geometry selector and a catalogue of 5-by-5 km geometry
+  with connection points. Loading a hard-coded local tileset path already exists.
+- Support ARM and macOS.
 
-# Future Improvements:
-* Create a draw layer 
-* Improve BufferInfo creation and especially the render interface functions.
-* Descriptor set layouts are badly handled at the moment and the how it is allocated, used and destroyed should be improved.
-* Layers should compile as seperate units
-* Error handling improvements - error handling should not be ExitWithError everywhere
-* Consider testing and how to do it
-* Improve the HTTP library implementation
-  * Probably consider using a cross platform library only instead of a mix
-* Threads in asset store should manage have more than one available command buffer in the thread command pool.
-* Linux support:
-  * HTTP client implementation improvements on linux (move away from httplib)
-* Make executable stand alone:
-  * What to do about shaders
-    * compiled directly into executable?
-  * What to do about assets and textures that are not part of executable
-* Add performance tests in developer workflow and in Github Actions
+## Memory and interfaces
 
-# Tools or features for debugging
-* validation layers should show the source location of layer
-* Vulkan debugging: https://www.youtube.com/watch?v=UeWXr0i7eBY
-* Clang ThreadSanitizer (for detecting race conditions)
-* WhiteBox (by Andrew Reece) 
-* /fsanitize=fuzzer option in MSVC 
-* GL_EXT_debug_printf for making debugging shaders easier
-* VkPhysicalDeviceFeatures::robustBufferAccess debugging shaders(OOB writes ignored and loads are zeroed)
-  * Extension2 is available for descriptor sets (descriptor_indexing OOB)
-* VkDebugUtilsMessengerEXT for debugging Vulkan API calls
-* GPU-Assisted Validation (GPU-AV)
-  * helps with Buffer Device Addresses (currently not used)
-* VK_EXT_debug_utils
-  * label buffer and images 
-  * label regions in command buffer
-* GPU printf 
-  * SPV_KHR_non_semantic_info (16:06 in video above)
-* What to do about VK_DEVICE_LOST_LOST (video at 18:00)
-* Other tools (video 18:30)
+- Make debug logging internal to each layer.
+- Enforce the chunk-list invariant that item count does not exceed capacity.
+- Extend allocator construction support for arrays and initializer lists;
+  consider `std::construct_at` and `std::destroy_at`.
+- Improve buffer-upload creation and the render interface.
+- Improve descriptor-set layout allocation, use, and destruction.
+- Improve error handling where `exit_with_error` terminates the application.
 
-# Steps for new simulator integration:
-- Make visualization run smooth with a large number of agents: 
-  - LOD changes 
-- Create the general API for the simulator.
-- Create a simple flow of: get scenarios -> set scenarios -> start scenario -> stop scenario -> disconnect
-- Make multiple scenarios possible
+## Performance and verification
 
-# Techniques to understand
-- Hierarchical Z-Buffer
+- Measure event-buffer occupancy and stalls before deciding whether to replace
+  the existing two-window prefetch with a ring buffer.
+- Define any additional heat-map behavior beyond the existing directed-link
+  **Vehicle count** overlay.
+- Identify remaining HTTP problems before proposing changes to the shared
+  libcurl implementation.
+- Review command-buffer availability in asset-worker command pools.
+- Review completion tracking for asynchronously loaded assets and draw/compute
+  work while keeping resource waits out of the frame update path.
+- Identify missing test coverage and add performance checks to the developer
+  workflow and GitHub Actions. The incremental-build benchmark already exists.

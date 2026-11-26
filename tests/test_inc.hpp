@@ -30,8 +30,8 @@ struct alignas(64) DynamicArrayAlignedTestItem
 #include "../simulator/event_snapshot.hpp"
 #include "../simulator/metadata.hpp"
 #include "third_party/simdjson/simdjson.h"
-#include "city/simulator_shared_interface.hpp"
-#include "city/simulator_messages.hpp"
+#include "simulation/protocol.hpp"
+#include "simulation/messages.hpp"
 namespace ui
 {
 struct Camera;

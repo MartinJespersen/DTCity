@@ -1,0 +1,51 @@
+namespace simulation.wire;
+
+enum AccessibilityState : ubyte { Missing = 0, Valid = 1, Invalid = 2 }
+
+struct NodePosition {
+  x:double;
+  y:double;
+  z:double;
+}
+
+struct LinkData {
+  from_node:uint;
+  to_node:uint;
+  length:double;
+  freespeed:double;
+  accessibility:double;
+  accessibility_state:AccessibilityState;
+}
+
+// Source columns retain the exact imported text, including unconsumed attributes.
+// Missing values use an empty string with present[row] == 0; empty non-null text
+// uses an empty string with present[row] == 1. Both vectors have row_count entries.
+table AttributeColumn {
+  name:string (required);
+  values:[string] (required);
+  present:[ubyte] (required);
+}
+
+table AttributeTable {
+  row_count:uint;
+  columns:[AttributeColumn] (required);
+}
+
+table NetworkSnapshot {
+  format_version:uint;
+  scenario:string (required);
+  revision:string;
+  error:string;
+  node_positions:[NodePosition];
+  node_ids:[string];
+  links:[LinkData];
+  link_ids:[string];
+  origids:[string];
+  nodes_source:AttributeTable;
+  links_source:AttributeTable;
+  network_source:AttributeTable;
+}
+
+root_type NetworkSnapshot;
+file_identifier "DTNW";
+file_extension "dtnw";

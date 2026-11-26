@@ -1,5 +1,6 @@
 #pragma once
 #include "render/render.hpp"
+#include "simulation/network.hpp"
 
 struct RoadTestRenderer
 {
@@ -12,3 +13,5 @@ struct RoadTestRenderer
     bool released[32];
     render::ThreadWorkerCmdCtx commands;
 };
+
+static simulation::NetworkGeometrySnapshot _test_road_network();

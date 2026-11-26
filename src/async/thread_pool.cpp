@@ -308,6 +308,10 @@ thread_pool_create(Arena* arena, U32 thread_count, U32 mpmc_queue_size, U32 main
 void
 thread_pool_destroy(ThreadPool* thread_info)
 {
+    // Detached task collectors must finish before stopping their worker pool.
+    // This drain is shutdown-only; normal frames never wait for task retirement.
+    while (thread_info->retired_task_count.load(std::memory_order_acquire))
+        thread_pool_main_thread_queue_drain(thread_info);
     thread_info->kill_switch = 1;
     _thread_pool_wake_workers(thread_info, true);
     os_condition_variable_broadcast(thread_info->main_thread_queue_cv);

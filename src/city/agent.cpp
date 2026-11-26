@@ -9,9 +9,7 @@
 #include "render/render_inc.hpp"
 #include "draw/draw.hpp"
 #include "misc/misc_inc.hpp"
-#include "lib_wrappers/lib_wrappers_inc.hpp"
 #include "gltfw/gltfw.hpp"
-#include "osm/osm.hpp"
 #include "cesium/cesium_tileset.hpp"
 #include "city/city_inc.hpp"
 #include "entrypoint.hpp"
@@ -176,41 +174,26 @@ AgentSystem::destroy()
 }
 
 void
-AgentSystem::update(AgentSim& simulation, ui::Camera* camera,
+AgentSystem::update(AgentVisualState& simulation, ui::Camera* camera,
                     render::MeshHandle& hover_icon_mesh_handle, cesium::TilesetRenderer* tileset,
-                    Span<AgentUpdate>& agent_updates, bool agent_reset, bool snapshot_received,
-                    F32 agent_scale_factor, glm::dmat4& ecef_to_local, F64 playback_time)
+                    const simulation::SimulationFrame& frame,
+                    F32 agent_scale_factor, glm::dmat4& ecef_to_local)
 {
     prof_scope_marker;
     ScratchScope scratch = ScratchScope(&simulation.allocator.arena, 1);
 
-    if (agent_reset)
+    simulation.accept_frame(frame);
+    // Keep rendering copied poses while playback buffers or reports an error.
+    if (!simulation.has_frame) return;
+    for (AgentVisual& visual : simulation.visuals)
     {
-        simulation.reset();
-    }
-    if (snapshot_received)
-    {
-        simulation.reconcile_snapshot(agent_updates);
-    }
-    bool agents_created = false;
-    for (U32 agent_idx = 0; agent_idx < agent_updates.size; agent_idx++)
-    {
-        AgentSlotUpdate slot = simulation.update_slot(agent_updates[agent_idx]);
-        agents_created |= slot.created;
-    }
-    if (agents_created)
-        this->height_updates_start(simulation);
-
-    // Evaluate from the event's original position each frame, including frames
-    // without a new stream reply. Playback time also handles pause and speed changes.
-    simulation.update_positions(playback_time);
-    for (Agent& agent : simulation.agents_active)
-    {
-        if (!agent.transform_dirty)
+        if (!visual.entity_handle.idx) continue;
+        const simulation::EntityPose& agent = visual.pose;
+        if (!visual.transform_dirty)
             continue;
         auto cartographic = CesiumGeospatial::Ellipsoid::WGS84.cartesianToCartographic(agent.ecef_coord_cur);
         Assert(cartographic.has_value());
-        agent.cartographic_coords = glm::dvec2(glm::degrees(cartographic->longitude),
+        visual.cartographic_coords = glm::dvec2(glm::degrees(cartographic->longitude),
                                                 glm::degrees(cartographic->latitude));
     }
 
@@ -220,26 +203,28 @@ AgentSystem::update(AgentSim& simulation, ui::Camera* camera,
         return;
     // Height results can arrive on frames without simulator movement updates.
     // Recalculate positions and bounds only after movement or a changed height.
-    for (Agent& agent : simulation.agents_active)
+    for (AgentVisual& visual : simulation.visuals)
     {
-        if (!agent.transform_dirty)
+        if (!visual.entity_handle.idx) continue;
+        const simulation::EntityPose& agent = visual.pose;
+        if (!visual.transform_dirty)
             continue;
         AgentConfig& config = this->render_resources->agent_config[enum_idx(agent.vehicle_type)];
         glm::dvec3 local_world_dir = glm::dvec3(ecef_to_local * glm::dvec4(agent.ecef_dir, 0.0));
         glm::dmat3 model_to_world_rotation =
             _gltf_rotation_to_world(local_world_dir, glm::dvec3(config.model_forward_dir));
         F32 model_scale = agent_scale_factor + config.model_to_world_scale;
-        agent.model_matrix.x_basis = glm::vec4(glm::dvec4(model_to_world_rotation[0], 0.0)) * model_scale;
-        agent.model_matrix.y_basis = glm::vec4(glm::dvec4(model_to_world_rotation[1], 0.0)) * model_scale;
-        agent.model_matrix.z_basis = glm::vec4(glm::dvec4(model_to_world_rotation[2], 0.0)) * model_scale;
-        CesiumGeospatial::Cartographic cartographic_from(glm::radians(agent.cartographic_coords.x),
-                                                         glm::radians(agent.cartographic_coords.y), agent.height);
+        visual.model_matrix.x_basis = glm::vec4(glm::dvec4(model_to_world_rotation[0], 0.0)) * model_scale;
+        visual.model_matrix.y_basis = glm::vec4(glm::dvec4(model_to_world_rotation[1], 0.0)) * model_scale;
+        visual.model_matrix.z_basis = glm::vec4(glm::dvec4(model_to_world_rotation[2], 0.0)) * model_scale;
+        CesiumGeospatial::Cartographic cartographic_from(glm::radians(visual.cartographic_coords.x),
+                                                         glm::radians(visual.cartographic_coords.y), visual.height);
         glm::dvec3 elevated_ecef = CesiumGeospatial::Ellipsoid::WGS84.cartographicToCartesian(cartographic_from);
-        agent.model_matrix.w_basis = glm::vec4(ecef_to_local * glm::dvec4(elevated_ecef, 1.0));
-        glm::mat4 transform(agent.model_matrix.x_basis, agent.model_matrix.y_basis,
-                            agent.model_matrix.z_basis, agent.model_matrix.w_basis);
-        agent.world_bounds = _agent_world_bounds_from_transform(config.model_bounds, transform);
-        agent.transform_dirty = false;
+        visual.model_matrix.w_basis = glm::vec4(ecef_to_local * glm::dvec4(elevated_ecef, 1.0));
+        glm::mat4 transform(visual.model_matrix.x_basis, visual.model_matrix.y_basis,
+                            visual.model_matrix.z_basis, visual.model_matrix.w_basis);
+        visual.world_bounds = _agent_world_bounds_from_transform(config.model_bounds, transform);
+        visual.transform_dirty = false;
     }
 
     // rendering
@@ -251,17 +236,19 @@ AgentSystem::update(AgentSim& simulation, ui::Camera* camera,
         {
             transform_lists[agent_cfg_idx] = chunk_list_create<render::Transform>(scratch.arena, 100);
         }
-        for (Agent& active_agent : simulation.agents_active)
+        for (AgentVisual& visual : simulation.visuals)
         {
-            B32 visible = ui::frustum_check_from_bounding_box(&camera->frustum_planes, active_agent.world_bounds);
-            this->agent_icon_add(active_agent, hover_icon_mesh_handle,
+            if (!visual.entity_handle.idx) continue;
+            const simulation::EntityPose& active_agent = visual.pose;
+            B32 visible = ui::frustum_check_from_bounding_box(&camera->frustum_planes, visual.world_bounds);
+            this->agent_icon_add(visual, hover_icon_mesh_handle,
                                  hover_icon_scale_factor); // TODO: Frustum cull icon as well
             if (visible)
             {
-                if (ui::is_bounding_sphere_to_be_culled(*camera, active_agent.world_bounds) == false)
+                if (ui::is_bounding_sphere_to_be_culled(*camera, visual.world_bounds) == false)
                 {
                     ChunkList<render::Transform>* transform_list = transform_lists[enum_idx(active_agent.vehicle_type)];
-                    chunk_list_insert(scratch.arena, transform_list, active_agent.model_matrix);
+                    chunk_list_insert(scratch.arena, transform_list, visual.model_matrix);
                 }
             }
         }
@@ -282,7 +269,7 @@ AgentSystem::update(AgentSim& simulation, ui::Camera* camera,
 }
 
 void
-AgentSystem::agent_icon_add(Agent& agent, render::MeshHandle hover_icon_mesh_handle, F32 icon_scale_factor) noexcept
+AgentSystem::agent_icon_add(AgentVisual& agent, render::MeshHandle hover_icon_mesh_handle, F32 icon_scale_factor) noexcept
 {
     glm::vec3 agent_location = glm::vec3(agent.model_matrix.w_basis);
     F32 agent_height = agent.world_bounds.max.z - agent.world_bounds.min.z;
@@ -324,36 +311,35 @@ AgentSystem::agent_draw(Array<render::AgentModelInfo>& meshes, render::BufferUpl
 }
 
 void
-AgentSystem::height_updates_start(AgentSim& simulation)
+AgentSystem::height_updates_start(AgentVisualState& simulation)
 {
     simulation.height_updates_stop = false;
 }
 
 void
-AgentSystem::height_updates_stop(AgentSim& simulation)
+AgentSystem::height_updates_stop(AgentVisualState& simulation)
 {
     if (!simulation.height_updates_stop)
     {
         ++simulation.height_epoch;
-        for (Agent& agent : simulation.agents_active)
-            agent.height_request_id = 0;
+        for (AgentVisual& visual : simulation.visuals)
+            visual.height_request_id = 0;
     }
     simulation.height_updates_stop = true;
 }
 
 void
-AgentSystem::height_update_async(AgentSim& simulation, cesium::TilesetRenderer* renderer)
+AgentSystem::height_update_async(AgentVisualState& simulation, cesium::TilesetRenderer* renderer)
 {
     if (simulation.height_updates_stop || renderer->destruction_requested)
         return;
     Allocator* allocator = &simulation.allocator;
     Arena* arena = allocator->arena;
     ScratchScope scratch = ScratchScope(&arena, 1);
-    U32 capacity = simulation.agents_active.capacity;
+    U32 capacity = simulation.visuals.size - 1;
     if (!simulation.height_sampler)
     {
-        if (simulation.agents_active.item_in_use_count == 0)
-            return;
+        if (simulation.positioned_entity_count == 0) return;
         simulation.height_sampler = allocator->make<TileHeightSampler>(capacity);
         simulation.height_requests = Array<AgentHeightRequest>(allocator, capacity + 1);
     }
@@ -387,25 +373,25 @@ AgentSystem::height_update_async(AgentSim& simulation, cesium::TilesetRenderer* 
         const AgentHeightRequest& request = simulation.height_requests.data[result.request_id % simulation.height_requests.size];
         if (request.request_id != result.request_id || request.epoch != simulation.height_epoch)
             continue;
-        Agent* agent = {};
-        if (simulation.agents_active.item_from_handle(request.agent_handle, &agent))
-            agent_height_result_apply(agent, request, result, simulation.height_epoch);
+        AgentVisual& visual = simulation.visuals[request.agent_handle.idx];
+        agent_height_result_apply(&visual, visual.pose, request, result, simulation.height_epoch);
     }
 
-    if (simulation.agents_active.item_in_use_count == 0)
-        return;
+    if (simulation.positioned_entity_count == 0) return;
     render::TileBvhResourceView view = {};
     if (!render::tile_bvh_resource_get(renderer->ready_tile_bvh, &view) || view.entry_count == 0)
         return;
     Span<TileHeightQuery> queries = span_alloc<TileHeightQuery>(scratch.arena, capacity);
     Span<AgentHeightRequest> requests = span_alloc<AgentHeightRequest>(scratch.arena, capacity);
     queries.size = 0;
-    for (Agent& agent : simulation.agents_active)
+    for (AgentVisual& visual : simulation.visuals)
     {
-        if (agent.done || agent.height_request_id)
+        if (!visual.entity_handle.idx) continue;
+        const simulation::EntityPose& agent = visual.pose;
+        if (visual.height_request_id)
             continue;
-        CesiumGeospatial::Cartographic cartographic(glm::radians(agent.cartographic_coords.x),
-                                                    glm::radians(agent.cartographic_coords.y), 0.0);
+        CesiumGeospatial::Cartographic cartographic(glm::radians(visual.cartographic_coords.x),
+                                                    glm::radians(visual.cartographic_coords.y), 0.0);
         glm::dvec3 ecef = CesiumGeospatial::Ellipsoid::WGS84.cartographicToCartesian(cartographic);
         glm::dvec3 ecef_up = CesiumGeospatial::Ellipsoid::WGS84.geodeticSurfaceNormal(cartographic);
         glm::dvec3 surface(renderer->ecef_to_local * glm::dvec4(ecef, 1.0));
@@ -425,10 +411,7 @@ AgentSystem::height_update_async(AgentSim& simulation, cesium::TilesetRenderer* 
         {
             const AgentHeightRequest& request = requests.data[index];
             simulation.height_requests.data[request.request_id % simulation.height_requests.size] = request;
-            Agent* agent = {};
-            B32 active = simulation.agents_active.item_from_handle(request.agent_handle, &agent);
-            Assert(active);
-            agent->height_request_id = request.request_id;
+            simulation.visuals[request.agent_handle.idx].height_request_id = request.request_id;
         }
 }
 

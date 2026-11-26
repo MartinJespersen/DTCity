@@ -2,106 +2,102 @@
 #include "base/base_inc.hpp"
 #include "third_party/sqlite/sqlite3.h"
 #include "third_party/yyjson/yyjson.h"
-#include "city/simulator_shared_interface.hpp"
-#include "scenarios.hpp"
+#include "simulation/protocol.hpp"
+#include "network_snapshot.hpp"
 #include "event_snapshot.hpp"
+#include <cmath>
 
 static String8
-simulator_event_window_reply(Arena* arena, sqlite3* db, const city::ServerUpdate& update, U64 request_id)
+simulator_event_window_reply(Arena* arena, sqlite3* db, const simulation::ServerUpdate& update, U64 request_id,
+                            String8 revision)
 {
+    String8 scenario = str8((U8*)update.name.data(), update.name.size());
+    if (!db) return simulator_error_reply(arena, scenario, request_id, "unknown_scenario");
+    if (!std::isfinite(update.playback) || !std::isfinite(update.period) || update.period <= 0 ||
+        !std::isfinite(update.playback + update.period))
+        return simulator_error_reply(arena, scenario, request_id, "invalid_window");
+    // The scenario owner supplies the validated revision for this read transaction.
+    if (!revision.size) return simulator_error_reply(arena, scenario, request_id, "invalid_network");
+    if (update.network_revision != std::string_view((char*)revision.str, revision.size))
+        return simulator_error_reply(arena, scenario, request_id, "network_revision_mismatch");
     yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
     if (!doc) return {};
     defer(yyjson_mut_doc_free(doc));
     yyjson_mut_val* root = yyjson_mut_obj(doc);
     yyjson_mut_doc_set_root(doc, root);
-    yyjson_mut_obj_add_uint(doc, root, "msg_id", (U64)city::SimulationMessageKind::Stream);
+    yyjson_mut_obj_add_uint(doc, root, "msg_id", (U64)simulation::SimulationMessageKind::EventStream);
     yyjson_mut_obj_add_uint(doc, root, "request_id", request_id);
+    yyjson_mut_obj_add_strncpy(doc, root, "scenario", (char*)scenario.str, scenario.size);
+    yyjson_mut_obj_add_strcpy(doc, root, "network_revision", (char*)revision.str);
+    yyjson_mut_obj_add_bool(doc, root, "replay_from_start", update.replay_from_start);
     yyjson_mut_val* events = yyjson_mut_obj_add_arr(doc, root, "stream");
     if (!events) return {};
 
-    // Include the last event before playback for each active agent, followed by the requested window.
-    // A stable row ordering also preserves consecutive events with identical timestamps.
-    if (!update.name.empty() && db)
+    // All types remain in source order. History requests include the complete
+    // prefix, never a latest-row-per-agent reduction of person/vehicle state.
+    sqlite3_stmt* speed_column = NULL;
+    bool has_speed = sqlite3_prepare_v2(db, "SELECT freespeed FROM links LIMIT 0", -1, &speed_column, NULL) == SQLITE_OK;
+    sqlite3_finalize(speed_column);
+    // Keep history separate so SQLite can seek directly to the lower window bound.
+    String8 sql = push_str8f(arena,
+        "SELECT e.event_id,e.time,e.event_type,e.vehicle_id,e.person_id,e.link_id,e.relative_position,%s "
+        "FROM events e %s WHERE %s ORDER BY e.time,e.event_id",
+        has_speed ? "l.freespeed" : "NULL",
+        has_speed ? "LEFT JOIN links l ON l.id=e.link_id" : "",
+        update.replay_from_start ? "e.time<?2" : "e.time>=?1 AND e.time<?2");
+    sqlite3_stmt* stmt = NULL;
+    int result = sqlite3_prepare_v2(db, (char*)sql.str, -1, &stmt, NULL);
+    defer(sqlite3_finalize(stmt));
+    if (result != SQLITE_OK) return simulator_error_reply(arena, scenario, request_id, "invalid_events");
+    sqlite3_bind_double(stmt, 1, update.playback);
+    sqlite3_bind_double(stmt, 2, update.playback + update.period);
+    while ((result = sqlite3_step(stmt)) == SQLITE_ROW)
     {
-        const char* sql =
-            "WITH RECURSIVE agents(agent_id) AS ("
-            " SELECT min(agent_id) FROM agent_events UNION ALL"
-            " SELECT (SELECT min(agent_id) FROM agent_events WHERE agent_id > agents.agent_id)"
-            " FROM agents WHERE agents.agent_id IS NOT NULL ORDER BY 1), selected AS ("
-            " SELECT event.* FROM agents JOIN agent_events AS event ON event.agent_info_rowid = ("
-            " SELECT agent_info_rowid FROM agent_events WHERE agent_id = agents.agent_id AND time < ?1"
-            " ORDER BY time DESC, agent_info_rowid DESC LIMIT 1) WHERE event.event_type != ?3"
-            " UNION ALL SELECT * FROM agent_events WHERE time >= ?1 AND time < ?2)"
-            " SELECT agent_id, time, event_type, position_x, position_y, position_z,"
-            " direction_x, direction_y, direction_z, speed, node_from, node_to, way_id"
-            " FROM selected ORDER BY time, agent_info_rowid";
-        sqlite3_stmt* stmt = NULL;
-        int result = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
-        defer(sqlite3_finalize(stmt));
-        if (result != SQLITE_OK) return {};
-        sqlite3_bind_double(stmt, 1, update.playback);
-        sqlite3_bind_double(stmt, 2, update.playback + update.period);
-        sqlite3_bind_int64(stmt, 3, (S64)city::AgentEventType::Arrival);
-        while ((result = sqlite3_step(stmt)) == SQLITE_ROW)
+        if (!_simulator_event_append(doc, events, stmt))
         {
-            bool appended = _simulator_event_append(doc, events, stmt);
-            if (!appended) return {};
+            const char* type = (const char*)sqlite3_column_text(stmt, 2);
+            String8 reason = push_str8f(arena, "Event %lld (%s): invalid source event fields or movement values",
+                sqlite3_column_int64(stmt, 0), type ? type : "missing type");
+            return simulator_error_reply(arena, scenario, request_id, (char*)reason.str);
         }
-        if (result != SQLITE_DONE) return {};
     }
-    size_t size = 0;
-    char* json = yyjson_mut_write(doc, 0, &size);
-    if (!json) return {};
-    defer(free(json));
-    String8 reply = push_str8_copy(arena, str8((U8*)json, size));
-    return reply;
+    if (result != SQLITE_DONE) return simulator_error_reply(arena, scenario, request_id, "event_query_failed");
+    return _simulator_json_write(arena, doc);
 }
 
 static bool
-_simulator_event_append(yyjson_mut_doc* doc, yyjson_mut_val* snapshot_array, sqlite3_stmt* event_stmt)
+_simulator_event_append(yyjson_mut_doc* doc, yyjson_mut_val* snapshot_array, sqlite3_stmt* stmt)
 {
-    const char* id = (const char*)sqlite3_column_text(event_stmt, 0);
-    double time = sqlite3_column_double(event_stmt, 1);
-    sqlite3_int64 event_type = sqlite3_column_int64(event_stmt, 2);
-
+    F64 time = 0;
+    if (!_simulator_number(stmt, 1, &time)) return false;
+    const char* type = (const char*)sqlite3_column_text(stmt, 2);
+    if (!type || !*type) return false;
     yyjson_mut_val* event = yyjson_mut_obj(doc);
-    if (!event || !id || event_type < 0)
-    {
-        return false;
-    }
-    bool added = yyjson_mut_obj_add_strcpy(doc, event, "id", id) &&
+    bool added = yyjson_mut_obj_add_sint(doc, event, "event_id", sqlite3_column_int64(stmt, 0)) &&
                  yyjson_mut_obj_add_real(doc, event, "time", time) &&
-                 yyjson_mut_obj_add_uint(doc, event, "event_type", event_type);
-
-    // Motion values are ECEF metres, a unit direction, and metres per second.
-    // Only arrival positions may be NULL: removal does not require coordinates.
-    const char* motion_fields[] = {"position_x", "position_y", "position_z",
-                                   "direction_x", "direction_y", "direction_z", "speed"};
-    for (U32 index = 0; added && index < ArrayCount(motion_fields); ++index)
+                 yyjson_mut_obj_add_strcpy(doc, event, "event_type", type);
+    const char* names[] = {"vehicle_id", "person_id", "link_id"};
+    for (U32 i = 0; added && i < ArrayCount(names); ++i)
     {
-        int column = 3 + (int)index;
-        bool missing = sqlite3_column_type(event_stmt, column) == SQLITE_NULL;
+        const char* value = (const char*)sqlite3_column_text(stmt, 3 + i);
+        added = value ? yyjson_mut_obj_add_strcpy(doc, event, names[i], value) :
+                        yyjson_mut_obj_add_null(doc, event, names[i]);
+    }
+    const char* numbers[] = {"relative_position", "freeflow_speed"};
+    for (U32 i = 0; added && i < ArrayCount(numbers); ++i)
+    {
+        int column = 6 + i;
+        bool missing = sqlite3_column_type(stmt, column) == SQLITE_NULL;
         if (missing)
         {
-            if (index >= 3 || event_type != (S64)city::AgentEventType::Arrival) return false;
-            added = yyjson_mut_obj_add_null(doc, event, motion_fields[index]);
+            added = yyjson_mut_obj_add_null(doc, event, numbers[i]);
         }
         else
         {
-            added = yyjson_mut_obj_add_real(doc, event, motion_fields[index], sqlite3_column_double(event_stmt, column));
+            F64 value = 0;
+            if (!_simulator_number(stmt, column, &value) || value < 0 || (i == 0 && value > 1)) return false;
+            added = yyjson_mut_obj_add_real(doc, event, numbers[i], value);
         }
     }
-    // IDs are required signed integers, including on arrival events.
-    const char* id_fields[] = {"node_from_id", "node_to_id", "way_id"};
-    for (U32 index = 0; added && index < ArrayCount(id_fields); ++index)
-    {
-        int column = 10 + (int)index;
-        if (sqlite3_column_type(event_stmt, column) != SQLITE_INTEGER) return false;
-        added = yyjson_mut_obj_add_sint(doc, event, id_fields[index], sqlite3_column_int64(event_stmt, column));
-    }
-    if (added)
-    {
-        added = yyjson_mut_arr_append(snapshot_array, event);
-    }
-    return added;
+    return added && yyjson_mut_arr_append(snapshot_array, event);
 }

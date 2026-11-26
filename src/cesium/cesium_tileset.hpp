@@ -127,6 +127,9 @@ struct TilesetRenderer
     TileMeshProcessor tile_mesh_processor;
     std::atomic<B32> tile_mesh_processor_enabled;
     std::atomic<U64> tile_mesh_processor_generation;
+    // Owner-thread identity for tracked road reprocessing. Initial tile loads
+    // never borrow this BVH; their original surface remains available.
+    PoolHandle road_bvh_handle;
 
     // One entry: custom geometry from URL/ion asset ID, otherwise default ion terrain.
     Span<Cesium3DTilesSelection::Tileset*> tilesets;

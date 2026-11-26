@@ -101,7 +101,7 @@ the shaders reinterpret them with `uintBitsToFloat`.
 
 ## Selection
 
-`MeshInstanceBatch::lod_error_pixels` sets the projected geometric-error budget.
+`ModelLodGeometry::lod_error_pixels` sets the projected geometric-error budget.
 Zero forces LOD 0; agents currently use 1 pixel. The task shader chooses the
 coarsest eligible LOD using viewport height, projection scale, distance to the
 nearest part of the bounding sphere, and a conservative transform stretch bound.

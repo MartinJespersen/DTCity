@@ -298,6 +298,26 @@ render_ctx_destroy()
 }
 
 void
+render_frame_wait()
+{
+    prof_scope_marker;
+    vulkan::Context* vk_ctx = vulkan::ctx_get();
+    U64 frame_wait_value = 0;
+    if (vk_ctx->in_flight_fence_sem.count >= MAX_FRAMES_IN_FLIGHT)
+    {
+        frame_wait_value = vk_ctx->in_flight_fence_sem.count - MAX_FRAMES_IN_FLIGHT + 1;
+    }
+    if (frame_wait_value != 0)
+    {
+        VkSemaphoreWaitInfo fence_wait_info{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+        fence_wait_info.pSemaphores = &vk_ctx->in_flight_fence_sem.semaphore;
+        fence_wait_info.semaphoreCount = 1;
+        fence_wait_info.pValues = &frame_wait_value;
+        VK_CHECK_RESULT(vkWaitSemaphores(vk_ctx->device, &fence_wait_info, UINT64_MAX));
+    }
+}
+
+void
 render_frame(Vec2U32 framebuffer_dim, B32* in_out_framebuffer_resized, Vec2S64 mouse_cursor_pos,
              MappedHandle<void> camera_handle_void)
 {
@@ -308,21 +328,6 @@ render_frame(Vec2U32 framebuffer_dim, B32* in_out_framebuffer_resized, Vec2S64 m
 
     U64 frame_index = vk_ctx->current_frame;
     vmaSetCurrentFrameIndex(vk_ctx->asset_manager->allocator, frame_index);
-
-    U64 frame_wait_value = 0;
-    if (vk_ctx->in_flight_fence_sem.count >= MAX_FRAMES_IN_FLIGHT)
-    {
-        frame_wait_value = vk_ctx->in_flight_fence_sem.count - MAX_FRAMES_IN_FLIGHT + 1;
-    }
-    if (frame_wait_value != 0)
-    {
-        prof_scope_marker_named("Wait for frame");
-        VkSemaphoreWaitInfo fence_wait_info{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
-        fence_wait_info.pSemaphores = &vk_ctx->in_flight_fence_sem.semaphore;
-        fence_wait_info.semaphoreCount = 1;
-        fence_wait_info.pValues = &frame_wait_value;
-        VK_CHECK_RESULT(vkWaitSemaphores(vk_ctx->device, &fence_wait_info, UINT64_MAX));
-    }
 
     // delete everyting in the deletion queue as all the command using its ressource have
     // finished execution at this point
@@ -736,12 +741,12 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
     B32 index_loaded = render::is_resource_loaded(pipeline_input->index_buffer_render_handle, &asset_index_buffer);
     B32 road_segment_loaded =
         render::is_resource_loaded(pipeline_input->road_segment_buffer_handle, &asset_road_segment_buffer);
-    render::AssetItem<vulkan::BufferHandle>* asset_way_agent_counts = {};
-    B32 way_agent_counts_loaded = false;
-    if (pipeline_input->way_agent_count_buffer.buffer.size)
+    render::AssetItem<vulkan::BufferHandle>* asset_link_agent_counts = {};
+    B32 link_agent_counts_loaded = false;
+    if (pipeline_input->link_agent_count_buffer.buffer.size)
     {
-        render::Buffer count_handle = pipeline_input->way_agent_count_buffer.buffer[vk_ctx->current_frame].handle;
-        way_agent_counts_loaded = render::is_resource_loaded(count_handle, &asset_way_agent_counts);
+        render::Buffer count_handle = pipeline_input->link_agent_count_buffer.buffer[vk_ctx->current_frame].handle;
+        link_agent_counts_loaded = render::is_resource_loaded(count_handle, &asset_link_agent_counts);
     }
     B32 dummy_storage_buffer_loaded =
         render::is_resource_loaded(vk_ctx->dummy_storage_buffer_handle, &asset_dummy_storage_buffer);
@@ -779,7 +784,7 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
         push_constants.road_test_enabled = pipeline_input->road_test_enabled && road_segment_loaded;
         push_constants.overlay_option_idx = pipeline_input->overlay_option_idx;
         push_constants.agent_count_reference = pipeline_input->agent_count_reference;
-        if (pipeline_input->overlay_option_idx == shader::road_overlay_agent_count && !way_agent_counts_loaded)
+        if (pipeline_input->overlay_option_idx == shader::road_overlay_agent_count && !link_agent_counts_loaded)
             push_constants.road_test_enabled = false;
 
         vulkan::TilePipelineNode* node = PushStruct(vk_ctx->render_frame_arena, vulkan::TilePipelineNode);
@@ -787,8 +792,8 @@ tile_pipeline_add(render::TilePipelineData* pipeline_input)
         node->vertex_alloc = asset_vertex_buffer->item.span_alloc;
         node->index_alloc = asset_index_buffer->item.span_alloc;
         node->road_segment_alloc = asset_dummy_storage_buffer->item.span_alloc;
-        node->way_agent_count_alloc = way_agent_counts_loaded ? asset_way_agent_counts->item.span_alloc
-                                                            : asset_dummy_storage_buffer->item.span_alloc;
+        node->link_agent_count_alloc = link_agent_counts_loaded ? asset_link_agent_counts->item.span_alloc
+                                                                : asset_dummy_storage_buffer->item.span_alloc;
         if (road_segment_loaded)
         {
             node->road_segment_alloc = asset_road_segment_buffer->item.span_alloc;
@@ -842,7 +847,6 @@ is_resource_loaded(Image handle)
     AssetItem<vulkan::TextureHandle>* asset = 0;
     return is_resource_loaded(handle, &asset);
 }
-
 
 Image
 Image::texture_handle_create() noexcept

@@ -1,6 +1,79 @@
 #include "../test_inc.hpp"
 #include "city/tessellation.hpp"
 
+TEST_CASE("replacing a road network with an empty network restores the complete tile surface")
+{
+    Allocator owner = Allocator::create();
+    render::TileVertex vertices[] = {
+        {.pos = {0, 0, 0}}, {.pos = {10, 0, 0}}, {.pos = {0, 10, 0}},
+    };
+    U32 indices[] = {0, 1, 2};
+    city::RoadSegmentCorners road = {};
+    road.corners[0] = {2, -1};
+    road.corners[1] = {4, -1};
+    road.corners[2] = {4, 11};
+    road.corners[3] = {2, 11};
+    city::RoadSegmentNode root = {.bounds = {.min = {2, -1}, .max = {4, 11}}, .end_idx = 1};
+    city::RoadBvh bvh = {.root = &root, .road_segment_buffer_sorted = {&road, 1}};
+    render::TileMeshParts parts = {};
+    REQUIRE(city::tesselate_roads(owner.arena, {vertices, 3}, {indices, 3}, bvh, &parts));
+    REQUIRE(parts.meshes[enum_idx(render::TileMeshKind::Road)].indices.size > 0);
+    bvh = {};
+    CHECK_FALSE(city::tesselate_roads(owner.arena, {vertices, 3}, {indices, 3}, bvh, &parts));
+    CHECK(parts.meshes[enum_idx(render::TileMeshKind::Road)].indices.size == 0);
+    CHECK(parts.meshes[enum_idx(render::TileMeshKind::Road)].vertices.size == 0);
+    const auto& surface = parts.meshes[enum_idx(render::TileMeshKind::Surface)];
+    REQUIRE(surface.indices.size == 3);
+    REQUIRE(surface.vertices.size == 3);
+    for (U32 index = 0; index < 3; ++index)
+    {
+        const auto& vertex = surface.vertices.data[surface.indices.data[index]];
+        CHECK(vertex.pos == vertices[indices[index]].pos);
+        CHECK(vertex.road_segment_idx == 0);
+    }
+}
+
+TEST_CASE("adjacent directional strips remain distinct through tile tessellation")
+{
+    Allocator owner = Allocator::create();
+    render::TileVertex vertices[] = {
+        {.pos = {0, 0, 0}}, {.pos = {10, 0, 0}}, {.pos = {10, 10, 0}}, {.pos = {0, 10, 0}},
+    };
+    U32 indices[] = {0, 1, 2, 0, 2, 3};
+    city::RoadSegmentCorners roads[2] = {};
+    for (U32 index = 0; index < 2; ++index)
+    {
+        F32 y = 4.0f + index;
+        roads[index].corners[0] = {-1, y};
+        roads[index].corners[1] = {11, y};
+        roads[index].corners[2] = {11, y + 1};
+        roads[index].corners[3] = {-1, y + 1};
+    }
+    city::RoadSegmentNode root = {.bounds = {.min = {-1, 4}, .max = {11, 6}}, .end_idx = 2};
+    city::RoadBvh bvh = {.root = &root, .road_segment_buffer_sorted = {roads, 2}};
+    render::TileMeshParts parts = {};
+    REQUIRE(city::tesselate_roads(owner.arena, {vertices, 4}, {indices, 6}, bvh, &parts));
+    F64 areas[3] = {};
+    for (auto& mesh : parts.meshes)
+    {
+        for (U32 index = 0; index < mesh.indices.size; index += 3)
+        {
+            const auto& a = mesh.vertices[mesh.indices[index]];
+            const auto& b = mesh.vertices[mesh.indices[index + 1]];
+            const auto& c = mesh.vertices[mesh.indices[index + 2]];
+            REQUIRE(a.road_segment_idx < ArrayCount(areas));
+            CHECK(a.road_segment_idx == b.road_segment_idx);
+            CHECK(a.road_segment_idx == c.road_segment_idx);
+            glm::dvec2 ab = glm::dvec2(b.pos) - glm::dvec2(a.pos);
+            glm::dvec2 ac = glm::dvec2(c.pos) - glm::dvec2(a.pos);
+            areas[a.road_segment_idx] += glm::abs(ab.x * ac.y - ab.y * ac.x) * 0.5;
+        }
+    }
+    CHECK(areas[0] == doctest::Approx(80));
+    CHECK(areas[1] == doctest::Approx(10));
+    CHECK(areas[2] == doctest::Approx(10));
+}
+
 TEST_CASE("tile tessellation preserves shared surface vertices without road classification")
 {
     Arena* arena = arena_alloc();

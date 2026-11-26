@@ -1,5 +1,5 @@
 {
-  "dependencies": ["mimalloc"],
+  "dependencies": ["mimalloc", "flatbuffers"],
   "overrides": [
     { "name": "mimalloc", "version": "3.5.3" }
   ]

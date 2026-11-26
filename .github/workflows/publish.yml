@@ -1,71 +1,122 @@
 name: publish
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - releases
     tags:
-      - v*
+      - 'v*'
+
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-20.04, ubuntu-24.04, windows-2022]
         include:
-          - os: ubuntu-20.04
-            zip_type: linux-ubuntu-20.04-x64.tar.gz
-            exe: city
           - os: ubuntu-24.04
-            zip_type: linux-ubuntu-24.04-x64.tar.gz
-            exe: city
+            archive_suffix: linux-ubuntu-24.04-x64.tar.gz
           - os: windows-2022
-            zip_type: windows-x64.zip
-            exe: city.exe
+            archive_suffix: windows-x64.zip
     env:
-      ZIP_NAME: DTCity-${{ github.ref_name }}-${{ matrix.zip_type }}
-    runs-on: ${{ matrix.os}}
-    permissions:
-      contents: write
+      PACKAGE_DIR: ${{ github.workspace }}/dist/DTCity
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
-      - uses: lukka/get-cmake@latest
-      - uses: lukka/run-vcpkg@v11 # Always specify the specific _version_ of the
-      - name: Build Windows
-        if: matrix.os == 'windows-2022'
-        shell: cmd
+        uses: actions/checkout@v7
+
+      - name: Set archive name
+        shell: pwsh
+        env:
+          ARCHIVE_SUFFIX: ${{ matrix.archive_suffix }}
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
-          cmake --preset=release-windows
-          :: cmake --build build/win/release
-          cmake --build build/win/release
-          cmake -E copy_directory build/win/release/shaders/bin data/shaders/bin
-          %SystemRoot%\System32\tar.exe -a -c -f ${{ env.ZIP_NAME }} data -C build/win/release ${{ matrix.exe }} -C "${{ github.workspace }}/docs" usage-guide.pdf
-      - name: Build Linux
-        if: matrix.os == 'ubuntu-24.04' || matrix.os == 'ubuntu-20.04'
+          $ref_name = $env:GITHUB_REF_NAME -replace '[^A-Za-z0-9._-]', '-'
+          "ARCHIVE_NAME=DTCity-$ref_name-$env:ARCHIVE_SUFFIX" >> $env:GITHUB_ENV
+
+      - name: Set up CMake and Ninja
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: '~3.31.0'
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
-          cd ~/vcpkg
-          ./bootstrap-vcpkg.sh
-          cd $GITHUB_WORKSPACE
-          VCPKG_ROOT=~/vcpkg
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev wayland-protocols extra-cmake-modules
-          cmake --preset=release-linux
-          # cmake --build build/linux/release --target clang-tidy-check
-          cmake --build build/linux/release
-          cmake -E copy_directory build/linux/release/shaders/bin data/shaders/bin
-          tar -czf ${{ env.ZIP_NAME }} data -C build/linux/release ${{ matrix.exe }} -C "$GITHUB_WORKSPACE/docs" usage-guide.pdf
+          sudo apt-get install -y build-essential clang lld pkg-config patchelf \
+            autoconf automake libtool libgl1-mesa-dev xorg-dev libwayland-dev \
+            libxkbcommon-dev wayland-protocols extra-cmake-modules
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        if: github.ref_type == 'tag'
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@v11
         with:
-          tag_name: ${{ github.ref_name }}
-          files: |
-            ${{ env.ZIP_NAME }}
-            docs/usage-guide.pdf
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+          vcpkgJsonGlob: vcpkg.json
+          vcpkgConfigurationJsonGlob: vcpkg-configuration.json
+
+      - name: Build and install Windows bundle
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cmake --preset release-static-windows "-DDTCITY_PACKAGE_DIR=%PACKAGE_DIR%" || exit /b 1
+          cmake --build --preset package-release-static-windows || exit /b 1
+
+      - name: Build and install Linux bundle
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake --preset release -DBUILD_SIMULATOR=ON \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            "-DDTCITY_PACKAGE_DIR=$PACKAGE_DIR"
+          cmake --build --preset release --target package-runtime
+
+      - name: Verify bundle contents
+        shell: pwsh
+        run: cmake "-Dbundle_dir=$env:PACKAGE_DIR" -P cmake/VerifyRuntime.cmake
+
+      - name: Verify Linux runtime dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # Check installed paths without a development library search override.
+          unset LD_LIBRARY_PATH
+          for executable in City Simulator; do
+            test -x "$PACKAGE_DIR/$executable"
+            dependencies=$(ldd "$PACKAGE_DIR/$executable")
+            printf '%s\n' "$dependencies"
+            if grep -q 'not found' <<< "$dependencies"; then
+              echo "Unresolved runtime dependency for $executable" >&2
+              exit 1
+            fi
+            while read -r _ arrow path _; do
+              if [[ "$arrow" == '=>' ]]; then
+                case "$path" in
+                  "$PACKAGE_DIR"/lib/*|/lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*) ;;
+                  *) echo "Dependency outside the bundle or system libraries: $path" >&2; exit 1 ;;
+                esac
+              fi
+            done <<< "$dependencies"
+          done
+
+      - name: Archive Windows bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:SystemRoot/System32/tar.exe" -a -c -f "$env:ARCHIVE_NAME" -C dist DTCity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Archive Linux bundle
+        if: runner.os == 'Linux'
+        shell: bash
+        run: tar -czf "$ARCHIVE_NAME" -C dist DTCity
+
+      # Download these archives from the run and attach them to a release manually.
+      - name: Upload bundle archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.ARCHIVE_NAME }}
+          archive: false
+          if-no-files-found: error

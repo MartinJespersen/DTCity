@@ -66,12 +66,52 @@ TEST_CASE("async task result owns allocator objects until consumption")
         CHECK_FALSE(async::async_task_take_completed(task));
         CHECK(result->error);
         CHECK(result->http_ext->error.error_str.size() == 256);
+        CHECK(result->error_message.size == 256);
+        CHECK(result->error_message.str != (U8*)result->http_ext->error.error_str.data());
         auto moved = std::move(result);
         CHECK(result == nullptr);
         CHECK(moved.get() == task);
         CHECK(destruction_count == 0);
     }
     CHECK(destruction_count == 1);
+}
+
+TEST_CASE("Task errors own their text after the source and worker are gone")
+{
+    auto* pending = async::_async_task_status_create<int>(Allocator::create(), nullptr, S("error lifetime"), nullptr);
+    {
+        Allocator temporary = Allocator::create();
+        String8 cause = push_str8_copy(temporary.arena, S("Could not parse cached network"));
+        SUBCASE("worker error") { pending->add_error(cause); }
+        SUBCASE("typed error without HTTP extension")
+        {
+            pending->add_error(async::AsyncGenericError(async::AsyncResult::UserFunctionError, cause));
+        }
+        MemoryZero(cause.str, cause.size);
+    }
+    pending->add_error(); // A later generic failure must not discard the original cause.
+    pending->done.store(true, std::memory_order_release);
+    auto completed = async::async_task_take_completed(pending);
+    REQUIRE(completed);
+    CHECK(completed->error);
+    CHECK(str8_match(completed->error_message, S("Could not parse cached network"), 0));
+}
+
+TEST_CASE("Task errors describe HTTP status codes and timeouts without supplied text")
+{
+    auto task = std::unique_ptr<async::AsyncTaskStatus<int>>(
+        async::_async_task_status_create<int>(Allocator::create(), nullptr, S("HTTP error"), nullptr));
+    SUBCASE("HTTP status")
+    {
+        task->add_error(async::AsyncGenericError(async::AsyncResult::HttpError, 503));
+        CHECK(str8_match(task->error_message, S("HTTP request failed with status 503"), 0));
+    }
+    SUBCASE("timeout")
+    {
+        task->add_error(async::AsyncGenericError(async::AsyncResult::TimeoutError));
+        CHECK(str8_match(task->error_message, S("HTTP task timed out"), 0));
+    }
+    CHECK(task->error);
 }
 
 TEST_CASE("async task result move assignment releases each allocator once")

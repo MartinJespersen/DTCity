@@ -4,14 +4,17 @@
 #include "resource_paths.hpp"
 #include "third_party/sqlite/sqlite3.h"
 #include "third_party/yyjson/yyjson.h"
-#include "city/simulator_shared_interface.hpp"
+#include "simulation/protocol.hpp"
 #include "scenarios.hpp"
 #include "event_snapshot.hpp"
+#include "network_snapshot.hpp"
 #include "event_worker.hpp"
+#include "scenario_database.hpp"
 
 static void
-simulator_event_worker_start(SimulatorEventWorker* worker)
+simulator_event_worker_start(SimulatorEventWorker* worker, SimulatorScenarioDatabase* database)
 {
+    worker->database = database;
     worker->arena = arena_alloc();
     ScratchScope scratch = ScratchScope(&worker->arena, 1);
     String8 directory = simulator_database_directory_get(scratch.arena);
@@ -56,24 +59,11 @@ _simulator_event_worker_run(void* ptr)
         String8 directory = str8_c_string(worker->database_directory);
         String8 name = str8((U8*)worker->update.name.data(), worker->update.name.size());
         String8 db_path = simulator_scenario_path_find(scratch.arena, directory, name);
-        // The worker owns this connection. UI reloads cannot close it during a query.
-        sqlite3* db = NULL;
-        defer(sqlite3_close(db));
-        bool ready = true;
-        if (db_path.size)
-        {
-            int result = sqlite3_open_v2((char*)db_path.str, &db, SQLITE_OPEN_READONLY, NULL);
-            ready = result == SQLITE_OK;
-            if (ready)
-            {
-                sqlite3_progress_handler(db, 1000, _simulator_event_worker_cancel, worker);
-            }
-        }
-        worker->reply = {};
-        if (ready)
-        {
-            worker->reply = simulator_event_window_reply(worker->arena, db, worker->update, worker->request_id);
-        }
+        worker->reply = worker->database->event_reply(worker->arena, db_path, worker->update,
+            worker->request_id, _simulator_event_worker_cancel, worker);
+        if (!worker->reply.size)
+            worker->reply = simulator_error_reply(worker->arena, name, worker->request_id,
+                                                  db_path.size ? "database_unavailable" : "unknown_scenario");
         os_mutex_take(worker->mutex);
         worker->completed = true;
         os_mutex_drop(worker->mutex);

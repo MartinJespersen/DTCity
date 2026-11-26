@@ -1,21 +1,28 @@
 import importlib.util
 import io
-import json
 import math
 import sqlite3
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "simulator" / "scripts" / "import_playback_sqlite.py"
 SPEC = importlib.util.spec_from_file_location("import_playback_sqlite", SCRIPT_PATH)
 importer = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = importer
 SPEC.loader.exec_module(importer)
+
+NETWORK = (
+    '<network name="city"><nodes><node id="1" lon="16" lat="59"/>'
+    '<node id="2" lon="17" lat="60"/><node id="isolated" lon="0" lat="0"/></nodes>'
+    '<links><link id="road" from="1" to="2" length="100" freespeed="10"><attributes>'
+    '<attribute name="origid" class="java.lang.String">1190023434</attribute>'
+    '<attribute name="accessibility" class="java.lang.Double">0.5938</attribute></attributes></link>'
+    '<link id="road-back" from="2" to="1" length="100" freespeed="5"/></links></network>'
+)
 
 
 class ImportPlaybackSqliteTests(unittest.TestCase):
@@ -27,433 +34,420 @@ class ImportPlaybackSqliteTests(unittest.TestCase):
         self.events_directory.mkdir(parents=True)
         self.network_path = self.root / "input" / "network_file" / "network.xml"
         self.network_path.parent.mkdir()
-        self.network_path.write_text(
-            '<network><nodes><node id="1" lon="16" lat="59"/>'
-            '<node id="2" lon="17" lat="60"/></nodes>'
-            '<links><link id="road" from="1" to="2"><attributes>'
-            '<attribute name="origid" class="java.lang.String">1190023434</attribute></attributes></link>'
-            '<link id="road-back" from="2" to="1"><attributes>'
-            '<attribute name="origid" class="java.lang.String">1190023434</attribute></attributes></link>'
-            '</links></network>',
-            encoding="utf-8",
-        )
+        self.network_path.write_text(NETWORK, encoding="utf-8")
         self.output_directory = self.root / "output"
 
-    def write_events(self, name, vehicle, time):
+    def write_events(self, name="city.xml", vehicle="7", time=1):
         path = self.events_directory / name
         path.write_text(
             f'<events><event time="{time}" type="entered link" vehicle="{vehicle}" link="road"/>'
             f'<event time="{time + 1}" type="vehicle leaves traffic" vehicle="{vehicle}" '
-            'link="road" relativePosition="1.0"/></events>',
-            encoding="utf-8",
-        )
+            'link="road" relativePosition="1"/></events>', encoding="utf-8")
         return path
 
     def run_import(self, extra_args=()):
         arguments = [str(SCRIPT_PATH), "--events", str(self.events_directory),
-                     "--network", str(self.network_path),
-                     "--output", str(self.output_directory),
-                     *extra_args]
+                     "--network", str(self.network_path), "--output", str(self.output_directory), *extra_args]
         with patch.object(sys, "argv", arguments), redirect_stdout(io.StringIO()):
             importer.main()
 
-    def test_multiple_files_have_separate_rows_and_matching_names(self):
-        self.write_events("city.day 1.xml", "bus-1", 10)
-        self.write_events("town.XML", "car-2", 20)
-        (self.events_directory / "notes.txt").write_text("ignored", encoding="utf-8")
-        with patch.object(importer, "load_network_links", wraps=importer.load_network_links) as load_network:
-            self.run_import(("--batch-size", "1"))
-        load_network.assert_called_once()
-        self.assertEqual({path.name for path in self.output_directory.iterdir()},
-                         {"city.day 1.sqlite", "town.sqlite"})
-        for name, vehicle, time in (("city.day 1.sqlite", "bus-1", 10), ("town.sqlite", "car-2", 20)):
-            with self.subTest(name=name), closing(sqlite3.connect(self.output_directory / name)) as connection:
-                columns = [column[1] for column in connection.execute("PRAGMA table_info(agent_events)")]
-                self.assertEqual(columns, ["agent_info_rowid", "time", "event_type", "agent_id",
-                                          "position_x", "position_y", "position_z",
-                                          "direction_x", "direction_y", "direction_z", "speed", "node_from", "node_to", "way_id"])
-                required = {column[1]: column[3] for column in connection.execute("PRAGMA table_info(agent_events)")}
-                self.assertTrue(all(required[field] for field in ("node_from", "node_to", "way_id")))
-                rows = connection.execute("SELECT * FROM agent_events ORDER BY time").fetchall()
-                self.assertEqual([row[:4] for row in rows], [(1, time, 1, vehicle), (2, time + 1, 4, vehicle)])
-                start = importer.wgs84_to_ecef(16, 59)
-                end = importer.wgs84_to_ecef(17, 60)
-                self.assertEqual(rows[0][4:7], start)
-                self.assertEqual(rows[1][4:7], end)
-                self.assertEqual(rows[1][7:11], (0, 0, 0, 0))
-                self.assertEqual([row[11:] for row in rows], [(1, 2, 1190023434), (1, 2, 1190023434)])
-                for axis in range(3):
-                    self.assertAlmostEqual(rows[0][4 + axis] + rows[0][7 + axis] * rows[0][10], end[axis])
-                self.assertEqual(connection.execute("SELECT count(*) FROM debug_unmatched_entries").fetchone(), (0,))
+    def rows(self, sql, database="city.sqlite"):
+        with closing(sqlite3.connect(self.output_directory / database)) as connection:
+            return connection.execute(sql).fetchall()
 
-    def test_ecef_coordinates_and_motion_calculation(self):
-        for lon, lat, expected in ((0, 0, (6378137, 0, 0)),
-                                   (90, 0, (0, 6378137, 0)),
-                                   (0, 90, (0, 0, 6356752.314245179))):
-            with self.subTest(lon=lon, lat=lat):
-                for actual, coordinate in zip(importer.wgs84_to_ecef(lon, lat), expected):
-                    self.assertAlmostEqual(actual, coordinate, places=6)
-        direction, speed = importer.calculate_motion((1, 2, 3), (4, 6, 3), 10, 12)
-        self.assertEqual(direction, (0.6, 0.8, 0))
-        self.assertEqual(speed, 2.5)
-        self.assertEqual(importer.calculate_motion((1, 2, 3), (1, 2, 3), 10, 12), ((0, 0, 0), 0))
-        self.assertEqual(importer.calculate_motion((1, 2, 3), (4, 6, 3), 10, 10), ((0, 0, 0), 0))
-        with self.assertRaisesRegex(ValueError, "exit time precedes entry"):
-            importer.calculate_motion((1, 2, 3), (4, 6, 3), 10, 9)
+    def test_published_schema_and_indexes(self):
+        self.write_events()
+        self.run_import()
+        self.assertEqual(self.rows("PRAGMA quick_check"), [("ok",)])
+        self.assertEqual([row[2] for row in self.rows("PRAGMA index_info(events_time)")], ["time", "event_id"])
+        self.assertEqual([row[2] for row in self.rows("PRAGMA index_info(events_vehicle_time)")],
+                         ["vehicle_id", "time", "event_id"])
 
-    def test_link_intervals_match_vehicle_and_visit_across_batches(self):
-        (self.events_directory / "city.xml").write_text(
-            '''<events>
-            <event time="0" type="actend" person="one"/>
-            <event time="0.25" type="entered link" vehicle="one" link="road"/>
-            <event time="0.5" type="entered link" vehicle="one_bicycle" link="road"/>
-            <event time="1.75" type="left link" vehicle="one_bicycle" link="road"/>
-            <event time="2.125" type="left link" vehicle="one" link="road"/>
-            <event time="3" type="entered link" vehicle="one" link="road"/>
-            <event time="3" type="left link" vehicle="one" link="road"/>
-            </events>''', encoding="utf-8",
-        )
+    def test_events_keep_all_movement_types_without_pairing_and_across_batches(self):
+        path = self.events_directory / "city.xml"
+        path.write_text('''<events>
+          <event time="0" type="actend" person="7"/>
+          <event time="1" type="vehicle enters traffic" vehicle="7_bicycle" link="road" relativePosition="0.5"/>
+          <event time="1" type="entered link" vehicle="7" link="road"/>
+          <event time="1" type="left link" vehicle="7" link="road"/>
+          <event time="1" type="entered link" vehicle="7" link="road-back"/>
+          <event time="2" type="vehicle leaves traffic" vehicle="7_bicycle" link="road"/>
+          <event time="3" type="entered link" vehicle="7" link="road"/>
+          <event time="4" type="vehicle enters traffic" vehicle="8" link="road"/>
+        </events>''', encoding="utf-8")
+        expected = [(1, 0, "actend", None, None, None),
+                    (2, 1, "vehicle enters traffic", "7_bicycle", "road", 0.5),
+                    (3, 1, "entered link", "7", "road", None),
+                    (4, 1, "left link", "7", "road", None),
+                    (5, 1, "entered link", "7", "road-back", None),
+                    (6, 2, "vehicle leaves traffic", "7_bicycle", "road", None),
+                    (7, 3, "entered link", "7", "road", None),
+                    (8, 4, "vehicle enters traffic", "8", "road", None)]
         for batch_size in (1, 3, 50000):
             with self.subTest(batch_size=batch_size):
                 self.run_import(("--batch-size", str(batch_size)))
-                with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-                    rows = connection.execute("SELECT * FROM agent_events ORDER BY agent_info_rowid").fetchall()
-                    self.assertEqual([row[:4] for row in rows], [
-                        (2, 0.25, 1, "one"), (3, 0.5, 1, "one_bicycle"),
-                        (4, 1.75, 2, "one_bicycle"), (5, 2.125, 2, "one"),
-                        (6, 3, 1, "one"), (7, 3, 2, "one"),
-                    ])
-                    start = importer.wgs84_to_ecef(16, 59)
-                    end = importer.wgs84_to_ecef(17, 60)
-                    distance = math.dist(start, end)
-                    self.assertAlmostEqual(rows[0][10], distance / 1.875)
-                    self.assertAlmostEqual(rows[1][10], distance / 1.25)
-                    self.assertAlmostEqual(math.sqrt(sum(value**2 for value in rows[0][7:10])), 1)
-                    # A reader needs only the latest row, including for stops and equal timestamps.
-                    for playback, fraction in ((1.1875, 0.5), (2.5, 1), (3, 1), (100, 1)):
-                        row = connection.execute(
-                            "SELECT * FROM agent_events WHERE agent_id = 'one' AND time <= ? "
-                            "ORDER BY time DESC, agent_info_rowid DESC LIMIT 1", (playback,),
-                        ).fetchone()
-                        for axis in range(3):
-                            actual = row[4 + axis] + row[7 + axis] * row[10] * (playback - row[1])
-                            self.assertAlmostEqual(actual, start[axis] + fraction * (end[axis] - start[axis]))
+                self.assertEqual(self.rows("SELECT event_id,time,event_type,vehicle_id,link_id,relative_position FROM events ORDER BY time,event_id"), expected)
+                self.assertEqual(self.rows("SELECT e.event_id,n.freespeed FROM events e "
+                                           "JOIN links n ON e.link_id=n.id WHERE e.event_id=5"), [(5, "5")])
 
-    def test_missing_exits_and_different_links_do_not_create_false_intervals(self):
-        (self.events_directory / "city.xml").write_text(
-            '''<events>
-            <event time="1" type="entered link" vehicle="one" link="road" person="p&amp;x"/>
-            <event time="2" type="left link" vehicle="one" link="road-back"/>
-            <event time="3" type="left link" vehicle="one" link="road"/>
-            <event time="4" type="entered link" vehicle="one" link="road"/>
-            <event time="5" type="left link" vehicle="one" link="road-back"/>
-            <event time="6" type="left link" vehicle="one" link="road"/>
-            <event time="7" type="entered link" vehicle="one" link="road"/>
-            <event time="8" type="vehicle enters traffic" vehicle="one" link="road" relativePosition="1"/>
-            <event time="9" type="left link" vehicle="one" link="road"/>
-            <event time="10" type="entered link" vehicle="one" link="road"/>
-            </events>''', encoding="utf-8",
-        )
-        self.run_import()
-        with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-            rows = connection.execute("SELECT time, speed FROM agent_events ORDER BY time").fetchall()
-            debug_rows = connection.execute(
-                "SELECT event_index, reason, next_event_index FROM debug_unmatched_entries ORDER BY event_index"
-            ).fetchall()
-            source, entry_json, next_json = connection.execute(
-                "SELECT source_file, entry_attributes_json, next_event_attributes_json "
-                "FROM debug_unmatched_entries WHERE event_index = 1"
-            ).fetchone()
-        self.assertEqual(rows, [(2, 0), (3, 0), (5, 0), (6, 0), (8, 0), (9, 0)])
-        self.assertEqual(debug_rows, [(1, "exit_link_mismatch", 2), (4, "exit_link_mismatch", 5),
-                                     (7, "next_entry_before_exit", 8), (10, "end_of_file", None)])
-        self.assertEqual(Path(source), self.events_directory / "city.xml")
-        self.assertEqual(json.loads(entry_json), {"time": "1", "type": "entered link", "vehicle": "one",
-                                                 "link": "road", "person": "p&x"})
-        self.assertEqual(json.loads(next_json)["link"], "road-back")
-
-    def test_traffic_times_use_recorded_endpoint_positions(self):
-        (self.events_directory / "city.xml").write_text(
-            '''<events>
-            <event time="1" type="vehicle enters traffic" vehicle="one" link="road" relativePosition="0"/>
-            <event time="2" type="left link" vehicle="one" link="road"/>
-            <event time="3" type="entered link" vehicle="one" link="road"/>
-            <event time="4" type="vehicle leaves traffic" vehicle="one" link="road" relativePosition="1"/>
-            <event time="5" type="vehicle enters traffic" vehicle="one" link="road" relativePosition="0.5"/>
-            <event time="6" type="left link" vehicle="one" link="road"/>
-            <event time="7" type="entered link" vehicle="one" link="road"/>
-            <event time="8" type="vehicle leaves traffic" vehicle="one" link="road" relativePosition="0.5"/>
-            <event time="9" type="left link" vehicle="one" link="road"/>
-            <event time="10" type="vehicle enters traffic" vehicle="one" link="road"/>
-            <event time="11" type="vehicle leaves traffic" vehicle="one" link="road"/>
-            <event time="12" type="vehicle leaves traffic" vehicle="one" link="road" relativePosition="0"/>
-            </events>''', encoding="utf-8",
-        )
-        self.run_import()
-        with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-            rows = {row[1]: row for row in connection.execute("SELECT * FROM agent_events")}
-            self.assertEqual(connection.execute("SELECT count(*) FROM debug_unmatched_entries").fetchone(), (0,))
-        self.assertEqual(set(rows), {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12})
-        start = importer.wgs84_to_ecef(16, 59)
-        end = importer.wgs84_to_ecef(17, 60)
-        midpoint = tuple((a + b) / 2 for a, b in zip(start, end))
-        for time, expected in ((1, start), (2, end), (5, midpoint), (6, end), (8, midpoint), (12, start)):
-            for actual, coordinate in zip(rows[time][4:7], expected):
-                self.assertAlmostEqual(actual, coordinate)
-        for entry_time, exit_time in ((1, 2), (3, 4), (5, 6), (7, 8)):
-            for axis in range(3):
-                self.assertAlmostEqual(rows[entry_time][4 + axis] + rows[entry_time][7 + axis]
-                                       * rows[entry_time][10] * (exit_time - entry_time), rows[exit_time][4 + axis])
-        self.assertEqual(rows[11][2], 4)
-        self.assertEqual(rows[11][4:7], (None, None, None))
-        self.assertEqual(rows[11][11:], (1, 2, 1190023434))
-
-    def test_unknown_or_missing_links_are_rejected(self):
-        for event_type in importer.EVENT_TYPE_IDS:
-            for link in (' link="unknown"', ''):
-                with self.subTest(event_type=event_type, link=link):
-                    (self.events_directory / "city.xml").write_text(
-                        f'<events><event time="1" type="{event_type}" vehicle="7"{link}/></events>',
-                        encoding="utf-8")
-                    with self.assertRaisesRegex(ValueError, "unknown network link"):
-                        self.run_import()
-
-    def test_missing_network_ids_are_rejected_before_replacing_database(self):
-        self.write_events("city.xml", "7", 1)
-        self.run_import()
-        output_path = self.output_directory / "city.sqlite"
-        original = output_path.read_bytes()
-        network = self.network_path.read_text(encoding="utf-8")
-        for missing in (' from="2"', ' to="1"',
-                        '<attribute name="origid" class="java.lang.String">1190023434</attribute>'):
-            with self.subTest(missing=missing):
-                # Remove from the last link to check that IDs cannot carry over from the first.
-                start = network.rindex(missing)
-                self.network_path.write_text(network[:start] + network[start + len(missing):], encoding="utf-8")
-                with self.assertRaises(ValueError):
-                    self.run_import()
-                self.assertEqual(output_path.read_bytes(), original)
-
-    def test_debugging_can_be_removed_without_changing_motion_rows(self):
-        path = self.write_events("city.xml", "one", 1)
-        path.write_text(path.read_text(encoding="utf-8").replace(
-            "</events>", '<event time="3" type="entered link" vehicle="one" link="road"/></events>'
-        ), encoding="utf-8")
-        self.run_import()
-        with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-            expected = connection.execute("SELECT * FROM agent_events ORDER BY agent_info_rowid").fetchall()
-        with closing(sqlite3.connect(":memory:")) as connection:
-            importer.create_schema(connection)
-            importer.import_events(connection, path, importer.load_network_links(self.network_path), 0, 50000)
-            self.assertEqual(connection.execute("SELECT * FROM agent_events ORDER BY agent_info_rowid").fetchall(), expected)
-            self.assertEqual(connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall(),
-                             [("agent_events",)])
-
-    def test_projected_network_crs_and_node_ids(self):
-        try:
-            import pyproj
-        except ImportError:
-            self.skipTest("pyproj is needed for projected networks")
-        self.network_path.write_text(
-            '<network><attributes><attribute name="coordinateReferenceSystem">EPSG:3857</attribute></attributes>'
-            '<nodes><node id="0" x="0" y="0"/><node id="-2" x="111.31949079327357" y="0"/></nodes>'
-            '<links><link id="road" from="0" to="-2"><attributes><attribute name="origid">1</attribute></attributes></link></links></network>', encoding="utf-8",
-        )
-        link = importer.load_network_links(self.network_path)["road"]
-        self.assertEqual((link.node_from, link.node_to), (0, -2))
-        for position, expected in zip((link.position_from, link.position_to),
-                                      (importer.wgs84_to_ecef(0, 0), importer.wgs84_to_ecef(0.001, 0))):
-            for actual, coordinate in zip(position, expected):
-                self.assertAlmostEqual(actual, coordinate, places=6)
-        overridden = importer.load_network_links(self.network_path, "EPSG:4326")["road"].position_to
-        for actual, coordinate in zip(overridden, importer.wgs84_to_ecef(111.31949079327357, 0)):
-            self.assertAlmostEqual(actual, coordinate, places=6)
-
-    def test_node_ids_preserve_direction_and_signed_64_bit_precision(self):
-        self.network_path.write_text(
-            '<network><nodes><node id="-9223372036854775808" lon="16" lat="59"/>'
-            '<node id="9223372036854775807" lon="17" lat="60"/></nodes><links>'
-            '<link id="road" from="-9223372036854775808" to="9223372036854775807"><attributes><attribute name="origid">1</attribute></attributes></link>'
-            '<link id="back" from="9223372036854775807" to="-9223372036854775808"><attributes><attribute name="origid">1</attribute></attributes></link>'
-            '<link id="no-position" from="0" to="9007199254740993"><attributes><attribute name="origid">1</attribute></attributes></link></links></network>', encoding="utf-8",
-        )
-        path = self.write_events("city.xml", "7", 1)
-        path.write_text(path.read_text(encoding="utf-8").replace("</events>", '''
-            <event time="3" type="entered link" vehicle="7" link="back"/>
-            <event time="4" type="left link" vehicle="7" link="back"/>
-            <event time="5" type="vehicle leaves traffic" vehicle="7" link="no-position" relativePosition="1"/>
-            </events>'''), encoding="utf-8")
+    def test_all_event_types_are_retained_without_attribute_json(self):
+        path = self.write_events()
+        path.write_text(path.read_text().replace('</events>',
+            '<event time="3" type="actstart" person="p&amp;x" actType="home" facility="f"/>'
+            '<event time="3" type="custom event" amount="-2.50" detail="a&amp;b"/>'
+            '<event time="4" type="PersonEntersVehicle" person="p" vehicle="bus"/>'
+            '<event time="5" type="entered link" person="p" link="road"/></events>'), encoding="utf-8")
         self.run_import(("--batch-size", "1"))
-        with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-            rows = connection.execute("SELECT node_from, node_to FROM agent_events ORDER BY time").fetchall()
-        self.assertEqual(rows, [(-(2**63), 2**63 - 1)] * 2 + [(2**63 - 1, -(2**63))] * 2
-                         + [(0, 9007199254740993)])
+        rows = self.rows("SELECT event_type,vehicle_id,person_id FROM events ORDER BY event_id")
+        self.assertEqual(len(rows), 6)
+        self.assertEqual([row[0] for row in rows],
+                         ["entered link", "vehicle leaves traffic", "actstart", "custom event",
+                          "PersonEntersVehicle", "entered link"])
+        columns = {row[1]: row[2] for row in self.rows("PRAGMA table_info(events)")}
+        self.assertEqual(columns["event_type"], "TEXT")
+        self.assertNotIn("event_type_name", columns)
+        self.assertNotIn("attributes_json", columns)
+        self.assertNotIn("agent_id", columns)
+        self.assertEqual(columns["vehicle_id"], "TEXT")
+        self.assertEqual(rows[2][:3], ("actstart", None, "p&x"))
+        self.assertEqual(rows[4][:3], ("PersonEntersVehicle", "bus", "p"))
+        self.assertEqual(rows[5][:3], ("entered link", None, "p"))
+        self.assertEqual((self.output_directory / "city.import.jsonl").read_text(), "")
 
-    def test_invalid_node_ids_are_rejected_before_replacing_databases(self):
-        self.write_events("city.xml", "7", 1)
+    def test_limit_keeps_full_network_and_unmatched_entry_per_file(self):
+        self.write_events("first.xml")
+        self.write_events("second.xml", "8", 3)
+        self.run_import(("--limit-events", "1"))
+        for database, time in (("first.sqlite", 1), ("second.sqlite", 3)):
+            self.assertEqual(self.rows("SELECT time,event_type FROM events", database), [(time, "entered link")])
+            self.assertEqual(self.rows("SELECT (SELECT count(*) FROM nodes),(SELECT count(*) FROM links)", database), [(3, 2)])
+
+    def test_multiple_files_reuse_network_and_preserve_output_names(self):
+        self.write_events("city.day 1.xml", "bus-1")
+        self.write_events("town.XML", "car-2")
+        with patch.object(importer, "import_network", wraps=importer.import_network) as load:
+            self.run_import()
+        load.assert_called_once()
+        self.assertEqual(sorted(p.name for p in self.output_directory.glob("*.sqlite")),
+                         ["city.day 1.sqlite", "town.sqlite"])
+        for name, agent in (("city.day 1.sqlite", "bus-1"), ("town.sqlite", "car-2")):
+            self.assertEqual(self.rows("SELECT DISTINCT vehicle_id FROM events", name), [(agent,)])
+        self.assertFalse(list(self.output_directory.glob(".playback-import-*")))
+
+    def test_scenario_folders_use_their_own_network(self):
+        source = self.write_events().read_text()
+        scenario_root = self.root / "scenarios"
+        for name, way_id, speed in (("first", 123, 12), ("second", 456, 6)):
+            scenario = scenario_root / name
+            scenario.mkdir(parents=True)
+            (scenario / "events.xml").write_text(source)
+            (scenario / "network.xml").write_text(
+                NETWORK.replace("1190023434", str(way_id)).replace('freespeed="10"', f'freespeed="{speed}"'))
+        arguments = [str(SCRIPT_PATH), "--events", str(scenario_root), "--output", str(self.output_directory)]
+        with patch.object(sys, "argv", arguments), redirect_stdout(io.StringIO()):
+            importer.main()
+        for name, way_id, speed in (("first", 123, 12), ("second", 456, 6)):
+            self.assertEqual(self.rows("SELECT origid,freespeed,accessibility FROM links WHERE id='road'",
+                                       f"{name}.sqlite"), [(str(way_id), str(speed), "0.5938")])
+
+    def test_shared_override_discovers_nested_scenarios(self):
+        source = self.write_events().read_text()
+        for name in ("a", "b"):
+            folder = self.events_directory / name
+            folder.mkdir()
+            (folder / "events.xml").write_text(source)
+            (folder / "network.xml").write_text("<invalid")
         self.run_import()
-        output_path = self.output_directory / "city.sqlite"
-        original = output_path.read_bytes()
-        for node_id, error in (("west", "must be an integer"), (str(2**63), "signed 64-bit range"),
-                               (str(-(2**63) - 1), "signed 64-bit range")):
-            with self.subTest(node_id=node_id):
-                self.network_path.write_text(
-                    f'<network><links><link id="road" from="{node_id}" to="1"><attributes><attribute name="origid">1</attribute></attributes></link></links></network>',
-                    encoding="utf-8",
-                )
-                with self.assertRaisesRegex(ValueError, error):
-                    self.run_import()
-                self.assertEqual(output_path.read_bytes(), original)
+        self.assertEqual(sorted(p.name for p in self.output_directory.glob("*.sqlite")), ["a.sqlite", "b.sqlite"])
 
-    def test_origids_follow_links_and_do_not_require_coordinates(self):
-        links = [("road", "1", "2", 1190023434), ("back", "2", "1", 1190023434),
-                 ("another-way", "1", "2", 42), ("large", "1", "2", 9007199254740993),
-                 ("maximum", "1", "2", 2**63 - 1), ("minimum", "1", "2", -(2**63)),
-                 ("zero", "1", "2", 0), ("no-position", "3", "4", 321)]
-        network = ['<network><attributes><attribute name="origid">999</attribute></attributes>',
-                   '<nodes><node id="1" lon="16" lat="59"><attributes>',
-                   '<attribute name="origid">888</attribute></attributes></node>',
-                   '<node id="2" lon="17" lat="60"/></nodes><links>']
-        events = ["<events>"]
+    def test_string_and_large_ids_are_preserved(self):
+        for node_id in ("west", "0001", "9007199254740993", str(2**70), str(-(2**70))):
+            with self.subTest(node_id=node_id):
+                self.network_path.write_text(NETWORK.replace('id="1"', f'id="{node_id}"')
+                                             .replace('from="1"', f'from="{node_id}"')
+                                             .replace('to="1"', f'to="{node_id}"'))
+                self.write_events(vehicle="0007_bicycle")
+                self.run_import()
+                self.assertEqual(self.rows("SELECT [from] FROM links WHERE id='road'"), [(node_id,)])
+                self.assertEqual(self.rows("SELECT DISTINCT vehicle_id FROM events"), [("0007_bicycle",)])
+
+    def test_invalid_network_preserves_existing_database(self):
+        self.write_events()
+        self.run_import()
+        output = self.output_directory / "city.sqlite"
+        original = output.read_bytes()
+        variants = [NETWORK.replace('from="1"', 'from="unknown"'), NETWORK.replace(' from="1"', ''),
+                    NETWORK.replace('lon="16" lat="59"', ''), NETWORK.replace('lon="16"', 'lon="inf"'),
+                    NETWORK.replace('id="2"', 'id="1"'), NETWORK.replace('id="road-back"', 'id="road"'),
+                    '<other/>', '<network><broken']
+        for field in ('length="100"', 'freespeed="10"'):
+            variants.extend([NETWORK.replace(field, ''), NETWORK.replace(field, field.split('=')[0] + '="-1"'),
+                             NETWORK.replace(field, field.split('=')[0] + '="nan"'),
+                             NETWORK.replace(field, field.split('=')[0] + '="inf"')])
+        for xml in variants:
+            with self.subTest(xml=xml):
+                self.network_path.write_text(xml)
+                with self.assertRaises((ValueError, sqlite3.IntegrityError, ET.ParseError)):
+                    self.run_import()
+                self.assertEqual(output.read_bytes(), original)
+                self.assertFalse(list(self.output_directory.glob(".playback-import-*")))
+
+    def test_invalid_events_after_committed_batches_preserve_old_database(self):
+        path = self.write_events()
+        self.run_import()
+        original = (self.output_directory / "city.sqlite").read_bytes()
+        valid_prefix = '<events><event time="1" type="entered link" vehicle="7" link="road"/>'
+        invalid = ['<event time="2" type="entered link" vehicle="7" link="unknown"/></events>',
+                   '<event time="nan" type="entered link" vehicle="7" link="road"/></events>',
+                   '<event type="entered link" vehicle="7" link="road"/></events>',
+                   '<event time="2" type="vehicle enters traffic" vehicle="7" link="road" relativePosition="1.1"/></events>',
+                   '<event time="2" type="vehicle enters traffic" vehicle="7" link="road" relativePosition="nan"/></events>',
+                   '<broken']
+        for suffix in invalid:
+            with self.subTest(suffix=suffix):
+                path.write_text(valid_prefix + suffix)
+                with self.assertRaises((ValueError, ET.ParseError)):
+                    self.run_import(("--batch-size", "1"))
+                self.assertEqual((self.output_directory / "city.sqlite").read_bytes(), original)
+
+    def test_replace_failure_preserves_database_and_cleans_temporary_files(self):
+        self.write_events()
+        self.run_import()
+        output = self.output_directory / "city.sqlite"
+        original = output.read_bytes()
+        self.write_events(vehicle="replacement")
+        with patch.object(importer.os, "replace", side_effect=PermissionError("sharing violation")):
+            with self.assertRaisesRegex(RuntimeError, "Close programs"):
+                self.run_import()
+        self.assertEqual(output.read_bytes(), original)
+        self.assertFalse(list(self.output_directory.glob(".playback-import-*")))
+
+    def test_database_publish_failure_restores_previous_diagnostics(self):
+        path = self.write_events()
+        path.write_text(path.read_text().replace('</events>',
+                        '<event time="3" type="entered link" link="road"/></events>'))
+        self.run_import()
+        output = self.output_directory / "city.sqlite"
+        diagnostics = output.with_suffix(".import.jsonl")
+        original_db, original_diagnostics = output.read_bytes(), diagnostics.read_bytes()
+        self.write_events(vehicle="replacement")
+        replace = importer.os.replace
+
+        def locked_database(source, destination):
+            if Path(destination) == output:
+                raise PermissionError("database is locked")
+            return replace(source, destination)
+
+        with patch.object(importer.os, "replace", side_effect=locked_database):
+            with self.assertRaisesRegex(RuntimeError, "Close programs"):
+                self.run_import()
+        self.assertEqual(output.read_bytes(), original_db)
+        self.assertEqual(diagnostics.read_bytes(), original_diagnostics)
+        self.run_import()
+        self.assertEqual(diagnostics.read_bytes(), b"")
+
+    def test_links_before_nodes_and_zero_length_speed_are_valid(self):
+        xml = ET.fromstring(NETWORK)
+        nodes = xml.find("nodes")
+        xml.remove(nodes)
+        xml.append(nodes)
+        xml.find("links/link").set("length", "0")
+        xml.find("links/link").set("freespeed", "0")
+        self.network_path.write_text(ET.tostring(xml, encoding="unicode"))
+        self.write_events()
+        self.run_import()
+        self.assertEqual(self.rows("SELECT length,freespeed FROM links WHERE id='road'"), [("0", "0")])
+
+    def test_foreign_namespace_elements_do_not_become_network_records(self):
+        self.network_path.write_text(NETWORK.replace('<nodes>',
+                                    '<nodes><x:node xmlns:x="urn:custom" id="metadata"/>'))
+        self.write_events()
+        self.run_import()
+        self.assertEqual(self.rows("SELECT count(*) FROM network"), [(3,)])
+        self.assertEqual(self.rows("SELECT id FROM nodes WHERE id='metadata'"), [])
+
+    def test_empty_event_file_and_unknown_link_for_every_event_type(self):
+        path = self.events_directory / "city.xml"
+        path.write_text("<events/>")
+        self.run_import()
+        self.assertEqual(self.rows("SELECT count(*) FROM events"), [(0,)])
+        self.assertEqual(self.rows("SELECT (SELECT count(*) FROM nodes),(SELECT count(*) FROM links)"), [(3, 2)])
+        original = (self.output_directory / "city.sqlite").read_bytes()
+        for event_type in ("entered link", "left link", "vehicle enters traffic", "vehicle leaves traffic",
+                           "actstart", "PersonEntersVehicle", "custom event"):
+            path.write_text(f'<events><event time="1" type="{event_type}" vehicle="7" link="missing"/></events>')
+            with self.assertRaisesRegex(ValueError, "Event 1 references unknown network link"):
+                self.run_import()
+            self.assertEqual((self.output_directory / "city.sqlite").read_bytes(), original)
+
+    def test_optional_attributes_are_imported_for_any_event_type(self):
+        path = self.events_directory / "city.xml"
+        event_types = ("entered link", "actstart", "PersonEntersVehicle", "custom event")
+        source = ET.Element("events")
         expected = []
-        for index, (link_id, node_from, node_to, way_id) in enumerate(links):
-            network.append(f'<link id="{link_id}" from="{node_from}" to="{node_to}"><attributes>')
-            network.append('<attribute name="accessibility">0.58</attribute>')
-            network.append(f'<attribute name="origid" class="java.lang.String"> {way_id} </attribute>')
-            network.append('<attribute name="surface">unpaved</attribute></attributes></link>')
-            for offset, event_type in enumerate(("vehicle enters traffic", "vehicle leaves traffic")):
-                time = 2 * index + offset
-                events.append(f'<event time="{time}" type="{event_type}" vehicle="7" '
-                              f'link="{link_id}" relativePosition="{offset}"/>')
-                if link_id != "no-position" or offset == 1:
-                    expected.append((time, way_id, "integer"))
-        self.network_path.write_text("".join(network) + "</links></network>", encoding="utf-8")
-        (self.events_directory / "city.xml").write_text("".join(events) + "</events>", encoding="utf-8")
-        for batch_size in (1, 50000):
+        for event_type in event_types:
+            for attributes, link, position in (
+                ({}, None, None),
+                ({"link": "road"}, "road", None),
+                ({"relativePosition": "0"}, None, 0),
+                ({"link": "road", "relativePosition": "0.5"}, "road", 0.5),
+                ({"relativePosition": "1"}, None, 1),
+            ):
+                ET.SubElement(source, "event", time="1", type=event_type, **attributes)
+                expected.append((event_type, link, position))
+        path.write_text(ET.tostring(source, encoding="unicode"))
+        for batch_size in (1, 3, 50000):
             with self.subTest(batch_size=batch_size):
                 self.run_import(("--batch-size", str(batch_size)))
-                with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-                    rows = connection.execute(
-                        "SELECT time, way_id, typeof(way_id) FROM agent_events ORDER BY time"
-                    ).fetchall()
-                    self.assertEqual(rows, expected)
-                    self.assertEqual(connection.execute(
-                        "SELECT position_x, position_y, position_z, way_id FROM agent_events WHERE time = 15"
-                    ).fetchone(), (None, None, None, 321))
+                self.assertEqual(self.rows(
+                    "SELECT event_type,link_id,relative_position FROM events ORDER BY event_id"), expected)
 
-    def test_invalid_origids_are_rejected_before_replacing_databases(self):
-        self.write_events("city.xml", "7", 1)
+    def test_invalid_present_attributes_preserve_previous_database(self):
+        path = self.write_events()
         self.run_import()
-        output_path = self.output_directory / "city.sqlite"
-        original = output_path.read_bytes()
-        for origid in ("", "west", "1,2", "1.5", str(2**63), str(-(2**63) - 1)):
-            with self.subTest(origid=origid):
-                self.network_path.write_text(
-                    '<network><links><link id="road" from="1" to="2"><attributes>'
-                    f'<attribute name="origid">{origid}</attribute></attributes></link></links></network>',
-                    encoding="utf-8",
-                )
-                with self.assertRaisesRegex(ValueError, "Network link origid"):
+        original = (self.output_directory / "city.sqlite").read_bytes()
+        for event_type in ("entered link", "actstart", "custom event"):
+            for attributes in (
+                {"link": ""}, {"link": "missing"}, {"link": "isolated"},
+                *({"relativePosition": value} for value in ("", "nan", "inf", "-inf", "-0.1", "1.1", "bad")),
+            ):
+                with self.subTest(event_type=event_type, attributes=attributes):
+                    source = ET.Element("events")
+                    ET.SubElement(source, "event", time="0", type="custom event")
+                    ET.SubElement(source, "event", time="1", type=event_type, **attributes)
+                    path.write_text(ET.tostring(source, encoding="unicode"))
+                    with self.assertRaises(ValueError):
+                        self.run_import(("--batch-size", "1"))
+                    self.assertEqual((self.output_directory / "city.sqlite").read_bytes(), original)
+
+    def test_failed_ecef_conversion_preserves_previous_database(self):
+        self.write_events()
+        self.run_import()
+        output = self.output_directory / "city.sqlite"
+        original = output.read_bytes()
+        self.network_path.write_text(NETWORK.replace('lon="16" lat="59"', 'x="584646" y="6584636"'))
+        with self.assertRaisesRegex(ValueError, "missing source CRS"):
+            self.run_import()
+        self.assertEqual(output.read_bytes(), original)
+        self.run_import(("--network-crs", "EPSG:3006"))
+        point = self.rows("SELECT x,y,z FROM nodes WHERE id='1'")[0]
+        self.assertTrue(all(math.isfinite(float(value)) for value in point))
+        self.assertEqual(self.rows("SELECT coordinateReferenceSystem FROM network WHERE record_type='network'"),
+                         [("EPSG:4978",)])
+
+    def test_old_sqlite_sidecars_are_not_deleted_or_attached_to_new_database(self):
+        self.write_events()
+        self.run_import()
+        output = self.output_directory / "city.sqlite"
+        original = output.read_bytes()
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(str(output) + suffix)
+            sidecar.write_bytes(b"keep journal")
+            with self.assertRaisesRegex(RuntimeError, "recover its journal"):
+                self.run_import()
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(sidecar.read_bytes(), b"keep journal")
+            sidecar.unlink()
+
+    def test_busy_database_fails_before_network_import(self):
+        self.write_events()
+        self.run_import()
+        output = self.output_directory / "city.sqlite"
+        original = output.read_bytes()
+        with closing(sqlite3.connect(output)) as busy:
+            busy.execute("BEGIN EXCLUSIVE")
+            with patch.object(importer, "import_network") as load:
+                with self.assertRaisesRegex(RuntimeError, "Close programs"):
                     self.run_import()
-                self.assertEqual(output_path.read_bytes(), original)
+                load.assert_not_called()
+            busy.rollback()
+        self.assertEqual(output.read_bytes(), original)
 
-    def test_defaults_use_simulator_folders(self):
-        with patch.object(sys, "argv", [str(SCRIPT_PATH)]):
-            args = importer.parse_args()
-        self.assertEqual(args.events, [importer.SIMULATOR_ROOT / "input" / "event_files"])
-        self.assertEqual(args.network, importer.SIMULATOR_ROOT / "input" / "network_file" / "network.xml")
-        self.assertEqual(args.output, importer.SIMULATOR_ROOT / "output")
+    def test_all_destinations_are_checked_before_import(self):
+        self.write_events("first.xml")
+        self.write_events("second.xml")
+        self.output_directory.mkdir()
+        sidecar = self.output_directory / "second.sqlite-wal"
+        sidecar.write_bytes(b"preserve")
+        with patch.object(importer, "import_network") as load:
+            with self.assertRaisesRegex(RuntimeError, "recover its journal"):
+                self.run_import()
+            load.assert_not_called()
+        self.assertFalse((self.output_directory / "first.sqlite").exists())
+        self.assertEqual(sidecar.read_bytes(), b"preserve")
 
-    def test_default_import_is_independent_of_working_directory(self):
-        self.write_events("city.xml", "one", 1)
-        with patch.object(importer, "DEFAULT_EVENTS_DIRECTORY", self.events_directory), \
-                patch.object(importer, "DEFAULT_NETWORK_PATH", self.network_path), \
-                patch.object(importer, "DEFAULT_OUTPUT_DIRECTORY", self.output_directory), \
-                patch.object(sys, "argv", [str(SCRIPT_PATH)]), \
-                patch("os.getcwd", return_value=str(self.events_directory)), redirect_stdout(io.StringIO()):
+    def test_progress_reports_network_events_and_publication(self):
+        self.network_path.write_text('<network><nodes>' + ''.join(
+            f'<node id="{index}" lon="0" lat="0"/>' for index in range(1000)) + '</nodes><links/></network>')
+        path = self.events_directory / "city.xml"
+        path.write_text('<events>' + '<event time="1" type="custom"/>' * 1000 + '</events>')
+        output = io.StringIO()
+        with patch.object(sys, "argv", [str(SCRIPT_PATH), "--events", str(path),
+                "--network", str(self.network_path), "--output", str(self.output_directory)]), \
+                patch.object(importer.time, "monotonic", side_effect=range(0, 1000, 3)), redirect_stdout(output):
             importer.main()
-        self.assertTrue((self.output_directory / "city.sqlite").is_file())
-        self.assertFalse((self.events_directory / "output").exists())
+        text = output.getvalue()
+        for message in ("Checking 1 output", "Network: 1,000 nodes", "Events: 1,000 imported",
+                        "Building event indexes", "Publishing"):
+            self.assertIn(message, text)
 
-    def test_explicit_files_and_network_in_events_folder(self):
-        first = self.write_events("first.xml", "one", 1)
-        second = self.write_events("second.xml", "two", 2)
-        discovered = importer.discover_event_files([first, second, self.network_path], {self.network_path})
-        self.assertEqual(discovered, [first, second])
-        self.run_import(("--events", str(first), str(second)))
-        self.assertEqual({path.name for path in self.output_directory.iterdir()}, {"first.sqlite", "second.sqlite"})
+    def test_output_name_conflicts_are_checked_before_import(self):
+        first = self.write_events()
+        other = self.root / "other"
+        other.mkdir()
+        second = other / "CITY.xml"
+        second.write_text(first.read_text())
+        self.output_directory.mkdir()
+        existing = self.output_directory / "city.sqlite"
+        existing.write_bytes(b"keep database")
+        with self.assertRaisesRegex(ValueError, "same output database"):
+            self.run_import(("--events", str(first), str(second)))
+        self.assertEqual(existing.read_bytes(), b"keep database")
 
-    def test_single_file_reimport_leaves_other_databases_and_event_files_untouched(self):
-        first = self.write_events("first.xml", "one", 1)
-        second = self.write_events("second.xml", "two", 2)
+    def test_single_file_reimport_leaves_other_files_untouched(self):
+        first = self.write_events("first.xml")
+        second = self.write_events("second.xml")
         self.run_import()
-        other_database = self.output_directory / "second.sqlite"
-        original_contents = other_database.read_bytes()
-
+        original = (self.output_directory / "second.sqlite").read_bytes()
+        second.write_text("<invalid")
+        self.write_events("third.xml")
         self.write_events("first.xml", "replacement", 10)
-        # Neither the malformed neighbor nor a newly added scenario should be read.
-        second.write_text("<invalid", encoding="utf-8")
-        self.write_events("third.xml", "three", 3)
         self.run_import(("--events", str(first)))
-
-        self.assertEqual({path.name for path in self.output_directory.iterdir()},
-                         {"first.sqlite", "second.sqlite"})
-        self.assertEqual(other_database.read_bytes(), original_contents)
-        with closing(sqlite3.connect(self.output_directory / "first.sqlite")) as connection:
-            rows = connection.execute("SELECT agent_id, time FROM agent_events ORDER BY time").fetchall()
-        self.assertEqual(rows, [("replacement", 10), ("replacement", 11)])
-
-    def test_limit_is_applied_to_each_file(self):
-        self.write_events("first.xml", "one", 1)
-        self.write_events("second.xml", "two", 2)
-        self.run_import(("--limit-events", "1"))
-        for path, time in ((self.output_directory / "first.sqlite", 1),
-                           (self.output_directory / "second.sqlite", 2)):
-            with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM agent_events").fetchone(), (0,))
-                self.assertEqual(connection.execute("SELECT time, reason FROM debug_unmatched_entries").fetchall(),
-                                 [(time, "event_limit")])
+        self.assertEqual(sorted(p.name for p in self.output_directory.glob("*.sqlite")), ["first.sqlite", "second.sqlite"])
+        self.assertEqual((self.output_directory / "second.sqlite").read_bytes(), original)
+        self.assertEqual(self.rows("SELECT vehicle_id,time FROM events ORDER BY time", "first.sqlite"),
+                         [("replacement", 10), ("replacement", 11)])
 
     def test_missing_events_or_network_does_not_create_output(self):
         with self.assertRaisesRegex(FileNotFoundError, "No MATSim events XML"):
             self.run_import()
-        self.write_events("city.xml", "one", 1)
+        self.write_events()
         self.network_path.unlink()
         with self.assertRaisesRegex(FileNotFoundError, "network XML not found"):
             self.run_import()
         self.assertFalse(self.output_directory.exists())
 
-    def test_duplicate_output_names_are_rejected_before_replacing_databases(self):
-        first = self.write_events("city.xml", "one", 1)
-        other_directory = self.root / "other_events"
-        other_directory.mkdir()
-        second = other_directory / "CITY.xml"
-        second.write_text(first.read_text(encoding="utf-8"), encoding="utf-8")
-        self.output_directory.mkdir()
-        existing_database = self.output_directory / "city.sqlite"
-        existing_database.write_bytes(b"keep existing database")
-        with self.assertRaisesRegex(ValueError, "same output database"):
-            self.run_import(("--events", str(first), str(second)))
-        self.assertEqual(existing_database.read_bytes(), b"keep existing database")
+    def test_defaults_are_independent_of_working_directory(self):
+        self.write_events("events.xml")
+        (self.events_directory / "network.xml").write_text(NETWORK)
+        with patch.object(importer, "DEFAULT_EVENTS_DIRECTORY", self.events_directory), \
+                patch.object(importer, "DEFAULT_OUTPUT_DIRECTORY", self.output_directory), \
+                patch.object(sys, "argv", [str(SCRIPT_PATH)]), \
+                patch("os.getcwd", return_value=str(self.events_directory)), redirect_stdout(io.StringIO()):
+            importer.main()
+        self.assertTrue((self.output_directory / "event_files.sqlite").exists())
+        self.assertFalse((self.events_directory / "output").exists())
 
-    def test_missing_network_preserves_existing_database(self):
-        self.write_events("city.xml", "one", 1)
-        self.run_import()
-        self.network_path.unlink()
-        existing_database = self.output_directory / "city.sqlite"
-        original_contents = existing_database.read_bytes()
-        with self.assertRaisesRegex(FileNotFoundError, "network XML not found"):
-            self.run_import()
-        self.assertEqual(existing_database.read_bytes(), original_contents)
-
-    def test_reimport_replaces_database_instead_of_appending(self):
-        self.write_events("city.xml", "one", 1)
-        self.run_import()
-        self.write_events("city.xml", "two", 2)
-        self.run_import()
-        with closing(sqlite3.connect(self.output_directory / "city.sqlite")) as connection:
-            rows = connection.execute("SELECT agent_id FROM agent_events").fetchall()
-        self.assertEqual(rows, [("two",), ("two",)])
+    def test_cli_defaults_and_invalid_limits(self):
+        with patch.object(sys, "argv", [str(SCRIPT_PATH)]):
+            args = importer.parse_args()
+        self.assertEqual(args.events, [importer.SIMULATOR_ROOT / "input"])
+        self.assertIsNone(args.network)
+        self.assertEqual(args.output, importer.SIMULATOR_ROOT / "output")
+        for option, value in (("--batch-size", "0"), ("--batch-size", "-1"), ("--limit-events", "-1")):
+            with patch.object(sys, "argv", [str(SCRIPT_PATH), option, value]), patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    importer.parse_args()
 
 
 if __name__ == "__main__":

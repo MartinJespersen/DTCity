@@ -34,16 +34,19 @@ struct AsyncTaskStatus
 
     B32 started;
     std::atomic<B32> done;
-    // Written by the executing task; readers acquire done before reading this flag.
+    // Written by the executing task; readers acquire done before reading these fields.
     B32 error;
+    String8 error_message; // Owned by the task arena, including after worker cleanup.
 
     // Destroy the payload before allocator, since it may refer to task-arena data.
     std::unique_ptr<T> user_data;
 
     void
-    add_error();
+    add_error() noexcept;
     void
-    add_error(const AsyncGenericError& new_error);
+    add_error(String8 message) noexcept;
+    void
+    add_error(const AsyncGenericError& new_error) noexcept;
     // Reset and configure an HTTP task; return true and mark the task on failure.
     Error
     http_reconfigure(HttpInfo* http_info);
@@ -69,6 +72,12 @@ struct AsyncTaskWork
     AsyncTaskStatus<T>* data;
 };
 
+// Transfer the sole observer handle to a nonblocking completion collector.
+// The pool must outlive the call; shutdown drains these collectors.
+template <typename T>
+void
+async_task_retire(AsyncTaskStatus<T>* task);
+
 template <typename T>
 AsyncTaskStatus<T>*
 async_task_run(AsyncTaskStatus<T>* task_status, ThreadPool* thread_pool, WorkerTaskFunc<T> func, S64 us_delay);
@@ -92,4 +101,8 @@ async_task_run(Allocator allocator, ThreadPool* thread_pool, WorkerTaskFunc<T> f
 template <typename T>
 AsyncTaskStatus<T>*
 async_task_with_ext_run(Allocator allocator, ThreadPool* thread_pool, WorkerTaskFunc<T> func, std::unique_ptr<T> data, const char* task_name, S64 us_delay, ExtensionType ext_type, void* ext);
+template <typename T>
+WorkerResult
+_async_task_retire_collect(ThreadInfo info, WorkerData data);
+
 } // namespace async

@@ -143,6 +143,7 @@ endif()
 
 if(BUILD_CITY OR BUILD_TESTS OR BUILD_SIMULATOR)
   include(cmake/Mimalloc.cmake)
+  include(cmake/NetworkWire.cmake)
 endif()
 
 if(BUILD_TESTS)
@@ -154,12 +155,14 @@ if(BUILD_CITY)
   find_package(meshoptimizer CONFIG REQUIRED)
   find_package(magic_enum CONFIG REQUIRED)
   add_executable(city)
+  set_target_properties(city PROPERTIES OUTPUT_NAME City)
   # Use simdjson's explicit error-code API in both the application and library sources.
   target_compile_definitions(city PRIVATE SIMDJSON_EXCEPTIONS=0
       DTCITY_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders")
   target_link_libraries(city PRIVATE meshoptimizer::meshoptimizer)
   target_link_libraries(city PRIVATE magic_enum::magic_enum)
   target_link_libraries(city PRIVATE dtcity_mimalloc)
+  target_link_libraries(city PRIVATE dtcity_network_wire)
   list(APPEND ALL_TARGETS city)
 
   include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/imgui)
@@ -207,14 +210,13 @@ set(CITY_LAYER_SOURCES
     # Start the larger units first so they do not trail the parallel build.
     src/build_units/cesium.cpp
     src/build_units/city.cpp
+    src/build_units/simulation.cpp
     src/build_units/render.cpp
     src/build_units/base.cpp
-    src/build_units/osm.cpp
     src/build_units/app.cpp
     src/build_units/async.cpp
     src/build_units/gltf.cpp
     src/build_units/misc.cpp
-    src/build_units/json.cpp
     src/build_units/draw.cpp
     src/build_units/utility.cpp
 )
@@ -224,6 +226,8 @@ else()
   set(CITY_BUILD_SOURCES ${CITY_LAYER_SOURCES})
 endif()
 target_sources(city PRIVATE ${CITY_BUILD_SOURCES})
+# Compile simulation without the application PCH to keep its dependencies explicit.
+set_source_files_properties(src/build_units/simulation.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 set_target_properties(city PROPERTIES UNITY_BUILD OFF)
 
 target_include_directories(city SYSTEM PRIVATE
@@ -304,21 +308,27 @@ endif()
 # install
 if(BUILD_CITY AND BUILD_SIMULATOR)
   set(DTCITY_PACKAGE_DIR "${CMAKE_BINARY_DIR}/dist" CACHE PATH "Directory for the portable application bundle")
-  set(DTCITY_PACKAGE_SIMULATOR_DATABASE "${CMAKE_SOURCE_DIR}/simulator/database/eskiltuna_test.sqlite"
-      CACHE FILEPATH "Simulator database to package; empty omits the database")
 
   install(TARGETS city Simulator RUNTIME DESTINATION . COMPONENT Runtime)
-  install(DIRECTORY data/assets data/textures data/fonts DESTINATION data COMPONENT Runtime)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_target_properties(city Simulator PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+    install(CODE "
+      set(runtime_executables \"$<TARGET_FILE:city>\" \"$<TARGET_FILE:Simulator>\")
+      include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallLinuxRuntime.cmake\")
+    " COMPONENT Runtime)
+  endif()
+  install(FILES README.md DESTINATION . COMPONENT Runtime)
+  install(DIRECTORY data/assets data/fonts DESTINATION data COMPONENT Runtime)
+  # Textures are currently embedded in models; a clean checkout has no textures folder.
+  install(DIRECTORY DESTINATION data/textures COMPONENT Runtime)
+  install(DIRECTORY data/textures/ DESTINATION data/textures COMPONENT Runtime OPTIONAL)
   install(FILES ${SPIRV_BINARY_FILES} DESTINATION data/shaders/bin COMPONENT Runtime)
   install(DIRECTORY simulator/fonts DESTINATION simulator COMPONENT Runtime)
-  if(DTCITY_PACKAGE_SIMULATOR_DATABASE)
-    if(EXISTS "${DTCITY_PACKAGE_SIMULATOR_DATABASE}")
-      install(FILES "${DTCITY_PACKAGE_SIMULATOR_DATABASE}" DESTINATION simulator/database
-              RENAME eskiltuna_test.sqlite COMPONENT Runtime)
-    else()
-      message(STATUS "Packaging without a simulator database: ${DTCITY_PACKAGE_SIMULATOR_DATABASE} does not exist")
-    endif()
-  endif()
+  install(PROGRAMS simulator/scripts/import_playback_sqlite.py DESTINATION simulator/scripts COMPONENT Runtime)
+  install(FILES simulator/scripts/requirements.txt DESTINATION simulator/scripts COMPONENT Runtime)
+  # Create writable scenario folders without bundling local inputs or generated output.
+  install(DIRECTORY DESTINATION simulator/input COMPONENT Runtime)
+  install(DIRECTORY DESTINATION simulator/output COMPONENT Runtime)
 
   add_custom_target(package-runtime
     COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}" --config "$<CONFIG>"
@@ -337,9 +347,10 @@ if(ASAN_ENABLED)
   endforeach()
 endif()
 
-# Let clangd discover the database from the most recently built configuration,
-# independent of the host-specific preset directory. The source copy is ignored.
-if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+# Publish the client build's database for src/ and tests/. Simulator-only builds
+# publish their database inside simulator/ and must not replace the client flags.
+# The source copies are ignored by Git and work with either host's preset paths.
+if(BUILD_CITY AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
   add_custom_target(clangd-database
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_BINARY_DIR}/compile_commands.json" "${CMAKE_SOURCE_DIR}/compile_commands.json"
