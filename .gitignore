@@ -16,6 +16,7 @@ build
 *.qmd
 *.tracy
 *.tar
+*.jsonl
 __pycache__
 out
 .cache
