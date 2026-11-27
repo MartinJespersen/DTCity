@@ -274,7 +274,9 @@ In City's **Interaction** panel:
 3. Wait for the network and initial events to load. **Play** is checked by default; clear it to pause and check it to resume.
 4. Use **Road overlay** to show accessibility. Values in `[0, 1]` are valid scores; links with missing or invalid scores remain usable and are shown without a score.
 
-Playback starts at the first event. The **Fetch period (seconds)** control changes the requested event-window size, not the playback speed. Playback pauses while waiting for event coverage. Seeking is not implemented; select **None** and then the scenario again to restart it.
+Playback starts at the first event. The **Fetch period (seconds)** control changes the requested event-window size, not the playback speed. Playback pauses while waiting for event coverage.
+
+To seek, drag the **Time** slider and release it, or type a time in **Go to (HH:MM:SS)** and press Enter. Times use the MATSim forms `HH:MM:SS`, `HH:MM`, or seconds, and hours can be more than 24. A forward seek keeps the current replay state. A backward seek replays every event from the scenario start. In both cases, a worker thread applies the events while the last scene stays on screen.
 
 Area and scenario selection are separate. Areas are currently defined in [src/entrypoint.cpp](src/entrypoint.cpp); selecting a scenario does not automatically move the map to its location. The **Aarhus** option refers to a local tileset path, and **Aarhus (ion)** requires access to its configured ion asset. To add another map area or change the local tileset path, update the area definitions and rebuild. Bounding-box command-line arguments from older usage guides are not applied by the current implementation.
 

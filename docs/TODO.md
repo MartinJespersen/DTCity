@@ -15,8 +15,6 @@ under [unimplemented design](simulation_network_streaming.md#unimplemented-desig
 
 - Derive the displayed area from the selected scenario. Decide how custom
   geometry should interact with scenario-driven area selection.
-- Add a user-facing local-geometry selector and a catalogue of 5-by-5 km geometry
-  with connection points. Loading a hard-coded local tileset path already exists.
 - Support ARM and macOS.
 
 ## Memory and interfaces
@@ -27,7 +25,6 @@ under [unimplemented design](simulation_network_streaming.md#unimplemented-desig
   consider `std::construct_at` and `std::destroy_at`.
 - Improve buffer-upload creation and the render interface.
 - Improve descriptor-set layout allocation, use, and destruction.
-- Improve error handling where `exit_with_error` terminates the application.
 
 ## Performance and verification
 

@@ -6,6 +6,7 @@
 namespace
 {
 static simulation::SimulationEvent _test_playback_event(S64 id, F64 time, String8 type, String8 vehicle);
+static void _test_seek_wait(simulation::SimulationClient& client, Arena* arena);
 }
 
 TEST_CASE("Playback publishes the HTTP worker network and preserves load errors")
@@ -259,6 +260,169 @@ TEST_CASE("Occupancy preserves directed links and unmapped links with explicit a
     CHECK(client.link_occupancy(frames.arena).availability == simulation::FrameAvailability::Unavailable);
 }
 
+TEST_CASE("A backward seek replays the history window from the first event on a worker")
+{
+    using Access = simulation::SimulationClientTestAccess;
+    Allocator memory = Allocator::create();
+    auto* pool = async::thread_pool_create(memory.arena, 2, 128, 128);
+    defer(async::thread_pool_destroy(pool));
+    simulation::SimulationClient client;
+    Allocator frames = Allocator::create();
+    Access::setup(client, 0, 20);
+    Access::setup_transport(client, pool, S(""));
+    simulation::SimulationEvent events[] = {
+        _test_playback_event(1, 0, S("entered link"), S("a")),
+        _test_playback_event(2, 3, S("entered link"), S("b"))};
+    Access::queue(client, {events, ArrayCount(events)}, 10);
+    REQUIRE(Access::advance(client, frames.arena, 0).entity_poses.size == 1);
+    REQUIRE(Access::advance(client, frames.arena, 5).entity_poses.size == 2);
+
+    // The seek discards the received windows and waits for a history window.
+    CHECK_FALSE(Access::seek_update(client, frames.arena, {.seek_time = 2, .seek = true}));
+    CHECK(client.get_status() == simulation::PlaybackStatus::Seeking);
+    CHECK(Access::buffers_drained(client));
+    CHECK(Access::advance(client, frames.arena, 1).availability == simulation::FrameAvailability::Unavailable);
+    CHECK(client.get_status() == simulation::PlaybackStatus::Seeking);
+
+    // The worker rebuilds the state through the target and keeps the later event for playback.
+    Access::queue(client, {events, ArrayCount(events)}, 4);
+    _test_seek_wait(client, frames.arena);
+    auto frame = Access::advance(client, frames.arena, 1);
+    CHECK(frame.availability == simulation::FrameAvailability::Ready);
+    CHECK(frame.evaluated_time == 2);
+    CHECK(frame.entity_poses.size == 1);
+    CHECK(Access::state(client).last_event_id == 1);
+    frame = Access::advance(client, frames.arena, 1.5);
+    CHECK(frame.evaluated_time == 3.5);
+    CHECK(frame.entity_poses.size == 2);
+    CHECK(Access::state(client).last_event_id == 2);
+}
+
+TEST_CASE("A forward seek keeps the replay state and applies the skipped events on a worker")
+{
+    using Access = simulation::SimulationClientTestAccess;
+    Allocator memory = Allocator::create();
+    auto* pool = async::thread_pool_create(memory.arena, 2, 128, 128);
+    defer(async::thread_pool_destroy(pool));
+    simulation::SimulationClient client;
+    Allocator frames = Allocator::create();
+    Access::setup(client, 0, 20);
+    Access::setup_transport(client, pool, S(""));
+    simulation::SimulationEvent events[] = {
+        _test_playback_event(1, 0, S("entered link"), S("a")),
+        _test_playback_event(2, 4, S("vehicle leaves traffic"), S("a")),
+        _test_playback_event(3, 6, S("entered link"), S("b"))};
+    Access::queue(client, {events, ArrayCount(events)}, 10);
+    REQUIRE(Access::advance(client, frames.arena, 0).entity_poses.size == 1);
+    const simulation::ReplayState* replay = &Access::state(client);
+
+    // Coverage already includes the target, so the worker step starts at once.
+    CHECK(Access::seek_update(client, frames.arena, {.seek_time = 5, .seek = true}));
+    _test_seek_wait(client, frames.arena);
+    CHECK(&Access::state(client) == replay);
+    auto frame = Access::advance(client, frames.arena, 1);
+    CHECK(frame.availability == simulation::FrameAvailability::Ready);
+    CHECK(frame.evaluated_time == 5);
+    CHECK(frame.entity_poses.size == 0);
+    CHECK(Access::state(client).last_event_id == 2);
+    frame = Access::advance(client, frames.arena, 1.5);
+    CHECK(frame.evaluated_time == 6.5);
+    CHECK(frame.entity_poses.size == 1);
+    CHECK(Access::state(client).last_event_id == 3);
+}
+
+TEST_CASE("A forward seek past two full windows drains them before the target window arrives")
+{
+    using Access = simulation::SimulationClientTestAccess;
+    Allocator memory = Allocator::create();
+    auto* pool = async::thread_pool_create(memory.arena, 2, 128, 128);
+    defer(async::thread_pool_destroy(pool));
+    simulation::SimulationClient client;
+    Allocator frames = Allocator::create();
+    Access::setup(client, 0, 20);
+    Access::setup_transport(client, pool, S(""));
+    simulation::SimulationEvent first[] = {
+        _test_playback_event(1, 0, S("entered link"), S("a")),
+        _test_playback_event(2, 0.5, S("entered link"), S("b"))};
+    auto exit = _test_playback_event(3, 1.5, S("vehicle leaves traffic"), S("a"));
+    Access::queue(client, {first, ArrayCount(first)}, 1);
+    REQUIRE(Access::advance(client, frames.arena, 0).entity_poses.size == 1);
+    Access::queue(client, {&exit, 1}, 2);
+
+    // Both windows are full, so a worker drains them and stops before the coverage boundary.
+    CHECK(Access::seek_update(client, frames.arena, {.seek_time = 5, .seek = true}));
+    _test_seek_wait(client, frames.arena);
+    CHECK(client.get_status() == simulation::PlaybackStatus::Seeking);
+    CHECK(Access::buffers_drained(client));
+    CHECK(Access::state(client).last_event_id == 3);
+    CHECK(Access::clock(client).time > 1.5);
+    CHECK(Access::clock(client).time < 2);
+
+    // The window that includes the target completes the seek.
+    auto next = _test_playback_event(4, 4, S("entered link"), S("c"));
+    Access::queue(client, {&next, 1}, 6);
+    _test_seek_wait(client, frames.arena);
+    auto frame = Access::advance(client, frames.arena, 0);
+    CHECK(frame.availability == simulation::FrameAvailability::Ready);
+    CHECK(frame.evaluated_time == 5);
+    CHECK(frame.entity_poses.size == 2);
+    CHECK(Access::state(client).last_event_id == 4);
+}
+
+TEST_CASE("A replay failure in a seek step stops playback and reports the event")
+{
+    using Access = simulation::SimulationClientTestAccess;
+    Allocator memory = Allocator::create();
+    auto* pool = async::thread_pool_create(memory.arena, 2, 128, 128);
+    defer(async::thread_pool_destroy(pool));
+    simulation::SimulationClient client;
+    Allocator frames = Allocator::create();
+    Access::setup(client, 0, 20);
+    Access::setup_transport(client, pool, S(""));
+    simulation::SimulationEvent events[] = {
+        _test_playback_event(1, 0, S("entered link"), S("a")),
+        _test_playback_event(2, 3, S("unsupported"), S("a"))};
+    Access::queue(client, {events, ArrayCount(events)}, 10);
+    REQUIRE(Access::advance(client, frames.arena, 0).availability == simulation::FrameAvailability::Ready);
+    CHECK(Access::seek_update(client, frames.arena, {.seek_time = 5, .seek = true}));
+    _test_seek_wait(client, frames.arena);
+    CHECK(client.get_status() == simulation::PlaybackStatus::Failed);
+    CHECK(client.get_error().find("Event 2 (unsupported)") != std::string::npos);
+    CHECK(Access::advance(client, frames.arena, 1).availability == simulation::FrameAvailability::Unavailable);
+    CHECK_FALSE(Access::seek_update(client, frames.arena, {.seek_time = 1, .seek = true}));
+    CHECK(client.get_status() == simulation::PlaybackStatus::Failed);
+}
+
+TEST_CASE("MATSim playback times format as HH:MM:SS and parse every MATSim form")
+{
+    Allocator memory = Allocator::create();
+    CHECK(str8_match(simulation::simulation_time_format(memory.arena, 0), S("00:00:00"), 0));
+    CHECK(str8_match(simulation::simulation_time_format(memory.arena, 3661.9), S("01:01:01"), 0));
+    CHECK(str8_match(simulation::simulation_time_format(memory.arena, 108000), S("30:00:00"), 0));
+    CHECK(str8_match(simulation::simulation_time_format(memory.arena, -90), S("-00:01:30"), 0));
+    struct ValidTime
+    {
+        const char* text;
+        F64 seconds;
+    };
+    ValidTime valid[] = {{"08:30:15", 30615}, {"8:30", 30600}, {"30615.5", 30615.5},
+                         {"01:00:05.25", 3605.25}, {"-00:01:30", -90}, {" 25:00:00 ", 90000}};
+    for (const ValidTime& time : valid)
+    {
+        F64 seconds = -1;
+        INFO(time.text);
+        CHECK(simulation::simulation_time_parse(str8_c_string(time.text), &seconds));
+        CHECK(seconds == time.seconds);
+    }
+    const char* invalid[] = {"", "-", "1:60", "1:00:60", "1:2:3:4", "a", "1.5:00", "1:30.5", "1::2", "1:2.5.1"};
+    for (const char* text : invalid)
+    {
+        F64 seconds = 0;
+        INFO(text);
+        CHECK_FALSE(simulation::simulation_time_parse(str8_c_string(text), &seconds));
+    }
+}
+
 TEST_CASE("Playback facade consumes contiguous intervals and exposes event failures" * doctest::skip())
 {
     setvbuf(stdout, {}, _IONBF, 0);
@@ -386,7 +550,7 @@ void SimulationClientTestAccess::setup(SimulationClient& client, F64 start, F64 
     client.generator = std::make_unique<SnapshotGenerator>(client.network);
     client.generation = 4;
     client.scenario_generation = 4;
-    client.clock = {start, start, end, start, true, false};
+    client.clock = {.time = start, .start = start, .end = end, .waiting_until = start, .have_range = true};
     client.status = PlaybackStatus::Buffering;
 }
 void SimulationClientTestAccess::setup_transport(SimulationClient& client, async::ThreadPool* pool, String8 url) noexcept
@@ -408,6 +572,15 @@ SimulationFrame SimulationClientTestAccess::advance(SimulationClient& client, Ar
 {
     return client._advance(arena, delta, playing);
 }
+B32 SimulationClientTestAccess::seek_update(SimulationClient& client, Arena* arena, const PlaybackInput& input) noexcept
+{
+    client._seek_update(arena, input);
+    return client.seek_task != nullptr;
+}
+const PlaybackClock& SimulationClientTestAccess::clock(const SimulationClient& client) noexcept
+{
+    return client.clock;
+}
 const ReplayState& SimulationClientTestAccess::state(const SimulationClient& client) noexcept
 {
     return client.generator->get_state();
@@ -427,6 +600,12 @@ static simulation::SimulationEvent _test_playback_event(S64 id, F64 time, String
     event.link_id = S("road"); event.has_link_id = true;
     event.freeflow_speed = 10; event.has_freeflow_speed = true;
     return event;
+}
+// Poll the seek until no worker step runs and no further step can start.
+static void _test_seek_wait(simulation::SimulationClient& client, Arena* arena)
+{
+    U64 deadline = os_now_microseconds() + 5'000'000;
+    while (simulation::SimulationClientTestAccess::seek_update(client, arena, {}) && os_now_microseconds() < deadline) {}
 }
 }
 

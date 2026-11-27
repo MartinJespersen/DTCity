@@ -6,14 +6,17 @@ transport, movement, and error contracts.
 
 `simulation::SimulationClient` owns the playback clock, transport, event buffers,
 and contiguous coverage. `update(frame_arena, PlaybackInput)` accepts elapsed
-frame seconds and play/pause controls rather than an absolute target time.
-Playback starts at the first source event with empty person/vehicle state;
-seeks are not supported.
+frame seconds and play/pause controls. A seek in the same input requests an
+absolute time. Playback starts at the first source event with empty
+person/vehicle state.
 
 Setup downloads the complete ECEF network and builds lookup maps on a worker.
 The importer owns coordinate conversion. `SnapshotGenerator` retains a fixed
 immutable network reference and owns `ReplayState`, including the applied-event
-cursor. All event mutations run on the scenario owner thread.
+cursor. Playback applies events on the scenario owner thread. A seek moves the
+generator to a worker, which has sole ownership until it returns the generator.
+A backward seek replays from the first event. See
+[Seeking](simulation_network_streaming.md#seeking).
 
 After the initial history request, event windows start at the previous exclusive
 end. Each request has a distinct ID; only one is outstanding. Two owned buffers

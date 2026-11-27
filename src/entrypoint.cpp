@@ -277,6 +277,12 @@ dt_main_loop(void*)
     F64 playback_time = 0;
     F64 fetch_period_seconds = 0.5;
     bool playback_running = true;
+    // The seek controls keep their own value while the user edits it and while the seek runs.
+    F64 seek_time = 0;
+    char seek_text[32] = {};
+    bool seek_slider_active = false;
+    bool seek_text_active = false;
+    bool seek_text_invalid = false;
     while (ctx->running)
     {
         arena_clear(dt_ctx_get()->arena_frame);
@@ -346,13 +352,59 @@ dt_main_loop(void*)
             if (simulator_scenario_idx > 0)
             {
                 const simulation::Scenario& scenario = simulator.get_metadata().scenarios[simulator_scenario_idx - 1];
+                simulation::PlaybackStatus playback_status = simulator.get_status();
                 ImGui::Checkbox("Play", &playback_running);
-                ImGui::Text("Timestamp: %.3f / %.3f", playback_time, scenario.timestamp_end);
-                if (simulator.get_status() == simulation::PlaybackStatus::LoadingNetwork)
+
+                // Seek controls: the slider seeks on release and the text field seeks on Enter.
+                // Both show MATSim clock times.
+                bool seeking = playback_status == simulation::PlaybackStatus::Seeking;
+                bool seek_enabled = seeking || playback_status == simulation::PlaybackStatus::Buffering ||
+                                    playback_status == simulation::PlaybackStatus::Ready ||
+                                    playback_status == simulation::PlaybackStatus::Finished;
+                if (!seek_slider_active && !seeking) seek_time = playback_time;
+                String8 seek_time_str = simulation::simulation_time_format(ctx->arena_frame, seek_time);
+                String8 end_time_str = simulation::simulation_time_format(ctx->arena_frame, scenario.timestamp_end);
+                // The format has no conversion, so ImGui shows it as text and does not round the value.
+                String8 seek_slider_str = push_str8f(ctx->arena_frame, "%.*s / %.*s", str8_varg(seek_time_str),
+                                                     str8_varg(end_time_str));
+                ImGui::BeginDisabled(!seek_enabled);
+                ImGui::SliderScalar("Time", ImGuiDataType_Double, &seek_time, &scenario.timestamp_start,
+                                    &scenario.timestamp_end, (const char*)seek_slider_str.str,
+                                    ImGuiSliderFlags_NoInput);
+                seek_slider_active = ImGui::IsItemActive();
+                playback_input.seek = ImGui::IsItemDeactivatedAfterEdit();
+                if (!seek_text_active)
+                {
+                    U64 text_size = Min(seek_time_str.size, (U64)sizeof(seek_text) - 1);
+                    MemoryCopy(seek_text, seek_time_str.str, text_size);
+                    seek_text[text_size] = 0;
+                }
+                bool seek_text_entered = ImGui::InputText("Go to (HH:MM:SS)", seek_text, sizeof(seek_text),
+                                                          ImGuiInputTextFlags_EnterReturnsTrue);
+                seek_text_active = ImGui::IsItemActive();
+                if (ImGui::IsItemActivated()) seek_text_invalid = false;
+                if (seek_text_entered)
+                {
+                    F64 entered_time = 0;
+                    seek_text_invalid = !simulation::simulation_time_parse(str8_c_string(seek_text), &entered_time);
+                    if (!seek_text_invalid)
+                    {
+                        seek_time = Clamp(scenario.timestamp_start, entered_time, scenario.timestamp_end);
+                        playback_input.seek = true;
+                    }
+                }
+                ImGui::EndDisabled();
+                if (seek_text_invalid)
+                    ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Use HH:MM:SS, HH:MM, or seconds");
+                playback_input.seek_time = seek_time;
+
+                if (playback_status == simulation::PlaybackStatus::LoadingNetwork)
                     ImGui::TextUnformatted("Loading scenario network...");
-                else if (simulator.get_status() == simulation::PlaybackStatus::Buffering)
+                else if (playback_status == simulation::PlaybackStatus::Buffering)
                     ImGui::TextUnformatted("Buffering events");
-                else if (simulator.get_status() == simulation::PlaybackStatus::Finished)
+                else if (seeking)
+                    ImGui::TextUnformatted("Seeking...");
+                else if (playback_status == simulation::PlaybackStatus::Finished)
                     ImGui::TextUnformatted("Playback complete");
                 playback_input.scenario = scenario.name;
             }

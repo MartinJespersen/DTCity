@@ -786,10 +786,36 @@ Generation checks discard stale results.
 
 Event requests begin only after runtime network publication. The first request
 uses the history flag; later requests use distinct IDs and contiguous intervals.
-The facade starts at the first source event time, not at an arbitrary seek time.
-Only one event request is outstanding. Pending and future owned batches retain
-unapplied events, including equal-time groups split across replies. Polling
-cannot replace an unfulfilled history request with an interval-only request.
+The facade starts at the first source event time. Only one event request is
+outstanding. Pending and future owned batches retain unapplied events, including
+equal-time groups split across replies. Polling cannot replace an unfulfilled
+history request with an interval-only request.
+
+#### Seeking
+
+`PlaybackInput::seek` with `seek_time` requests an absolute time, clamped to
+the scenario range. Replay state only moves forward:
+
+- A forward seek keeps the generator and the received windows.
+- A backward seek discards the windows and invalidates the outstanding request.
+  It then sends one history request through `seek_time + fetch_period` and
+  replays from an empty generator.
+- A seek request extends its window through `seek_time + fetch_period`, so a
+  far forward seek needs one round trip.
+
+`SeekTask` moves the generator and both windows to a worker. The worker applies
+at most `seek_event_budget` events per step. It checks cancellation between
+steps and yields the thread. For a rebuild, the worker creates the empty
+generator and releases the previous one, so neither runs on the frame thread.
+No request starts while a step owns the generator. If coverage does not reach
+the target while both windows are full, the step stops before the exclusive
+coverage boundary, and the next window continues the seek. A completed step
+returns the state to the client. When the state reaches the target, `_advance()`
+publishes that frame without elapsed time. A later seek to an earlier time
+retires the running step, and the pool collector releases its state.
+
+During a seek, the status is `Seeking`, frames are unavailable, and City keeps
+the last scene of the same generation. Seeks do not change the frame generation.
 
 #### Snapshot generator design
 
@@ -810,7 +836,7 @@ handler registry determines which types the client supports.
 
 | Client type | Responsibility and stored data |
 | --- | --- |
-| `simulation::SimulationClient` class | Owns the selected network, generator, transport, pending event buffers, time coverage, playback clock, request/scenario generations, and public status. Assembles and publishes `SimulationFrame`. |
+| `simulation::SimulationClient` class | Owns the selected network, generator, transport, pending event buffers, time coverage, playback clock, seek task, request/scenario generations, and public status. Assembles and publishes `SimulationFrame`. |
 | `SnapshotGenerator` class | Retains a fixed immutable reference to the selected `Network` and resolved display settings. Owns `ReplayState`. Applies events and evaluates poses; it does not request events or advance the clock. |
 | `Network` | Immutable nodes, links, parsed attributes, and exact-ID lookup maps. Its lifetime covers all generator access. |
 | `ReplayState` | The single authoritative person/vehicle registry, per-link memberships, and last applied `(time,event_id)` cursor. No transport buffers or rendering state. |
@@ -1080,7 +1106,7 @@ These details were described in the design but are not implemented:
 The following capabilities are outside the implemented contract and require
 additional design or input data before implementation:
 
-- Seeking and replay-state reconstruction at an arbitrary time.
+- Replay-state checkpoints that shorten backward seeks.
 - Person pose output or retention of additional activity metadata.
 - Multiple visual lanes, lane changes, spillback, or a discharge-rate model.
 - Curved movement paths when intermediate geometry becomes available.
